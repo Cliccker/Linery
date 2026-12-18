@@ -240,7 +240,7 @@ pub fn export_with_pandoc(req: &PandocExportRequest) -> AppResult<PandocExportRe
 
             let engine = engine.ok_or_else(|| {
                 AppError::Pandoc(
-                    "未检测到本地 PDF 引擎（如 typst 或 xelatex）。建议安装 Typst/TeXLive，或先导出为 HTML 后在浏览器中打印为 PDF。".to_string(),
+                    "未检测到本地 PDF 排版引擎（如 Typst 或 XeLaTeX）。建议安装 Typst，或先导出为 HTML 再通过浏览器打印为 PDF。".to_string(),
                 )
             })?;
 
@@ -280,7 +280,7 @@ pub fn export_with_pandoc(req: &PandocExportRequest) -> AppResult<PandocExportRe
 
     let output = cmd.output().map_err(|e| {
         AppError::Pandoc(format!(
-            "无法启动 Pandoc ({}): {}。请确认已安装 Pandoc 并在 PATH 中。",
+            "无法启动 Pandoc（{}）：{}。请确认已安装 Pandoc，或在「设置 → Pandoc 导出」中指定程序路径。",
             bin, e
         ))
     })?;

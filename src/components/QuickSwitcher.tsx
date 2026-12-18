@@ -53,7 +53,7 @@ export function QuickSwitcher({ onSelectFile }: QuickSwitcherProps) {
       className="ln-dialog"
     >
       <h1 id="quick-switcher-title" className="sr-only">
-        快速切换文档
+        切换文档
       </h1>
       <div className="flex items-center gap-2 px-3.5 py-2.5 border-b border-[var(--border-hairline)]">
         <Search className="w-4 h-4 text-[var(--ink-muted)] shrink-0" />
@@ -78,7 +78,7 @@ export function QuickSwitcher({ onSelectFile }: QuickSwitcherProps) {
               setOpen(false);
             }
           }}
-          placeholder="搜索工作区中的 Markdown 文档…"
+          placeholder="搜索工作区中的文档…"
           className="flex-1 bg-transparent text-[13.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
         />
       </div>
@@ -110,7 +110,7 @@ export function QuickSwitcher({ onSelectFile }: QuickSwitcherProps) {
           ))
         ) : (
           <p className="py-8 text-center text-[12.5px] text-[var(--ink-muted)]">
-            {workspace ? '未找到匹配的文档' : '请先打开本地文件夹工作区'}
+            {workspace ? '未找到匹配文档' : '请先打开工作区'}
           </p>
         )}
       </div>

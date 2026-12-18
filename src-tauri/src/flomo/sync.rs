@@ -546,7 +546,7 @@ pub async fn reconcile_deleted_memos(
     client.initialize().await?;
     let tools = client.list_tools().await?;
     let get_tool = select_batch_get_tool(&tools).ok_or_else(|| {
-        AppError::McpProtocol("flomo MCP 服务端未暴露 memo_batch_get 工具，无法批量核对删除状态".to_string())
+        AppError::McpProtocol("flomo 服务暂不支持批量核对删除状态".to_string())
     })?;
 
     let id_prop = if schema_has_prop(get_tool, "ids") {
@@ -643,14 +643,14 @@ pub async fn create_flomo_memo(
 ) -> AppResult<crate::flomo::db::FlomoMemo> {
     let content = raw_content.trim();
     if content.is_empty() {
-        return Err(AppError::InvalidInput("卡片内容不能为空".to_string()));
+        return Err(AppError::InvalidInput("请输入卡片内容后再发送".to_string()));
     }
 
     let mut client = McpStreamableClient::new(endpoint, token)?;
     client.initialize().await?;
     let tools = client.list_tools().await?;
     let create_tool = select_create_tool(&tools).ok_or_else(|| {
-        AppError::McpProtocol("flomo MCP 服务端未暴露 memo_create 工具，无法写入云端".to_string())
+        AppError::McpProtocol("flomo 服务暂不支持新建卡片".to_string())
     })?;
 
     let tags = extract_tags(content);
@@ -712,7 +712,7 @@ pub async fn update_flomo_memo(
 ) -> AppResult<FlomoUpdateResult> {
     let content = raw_content.trim();
     if content.is_empty() {
-        return Err(AppError::InvalidInput("卡片内容不能为空".to_string()));
+        return Err(AppError::InvalidInput("请输入卡片内容后再保存".to_string()));
     }
 
     let existing = db
@@ -759,13 +759,13 @@ pub async fn update_flomo_memo(
                     client.call_tool(&update_tool.name, Value::Object(args)).await?;
                     synced_to_cloud = true;
                 } else {
-                    note = Some("MCP 服务端未暴露 memo_update 工具，仅更新了本地卡片".to_string());
+                    note = Some("flomo 服务暂不支持更新卡片，已仅更新本地内容".to_string());
                 }
             } else {
-                note = Some("尚未配置 flomo MCP 凭证，仅更新了本地卡片".to_string());
+                note = Some("尚未配置同步凭证，已仅更新本地内容".to_string());
             }
         } else {
-            note = Some("该卡片来自历史导入且暂无云端 ID，已仅更新本地记录".to_string());
+            note = Some("该卡片未关联云端，已仅更新本地内容".to_string());
         }
     }
 

@@ -22,7 +22,7 @@ export function extractErrorMessage(err: unknown): string {
     const e = err as { message?: unknown; code?: unknown };
     if (typeof e.message === 'string') return e.message;
   }
-  return '发生未知错误';
+  return '操作失败：发生未知错误，请稍后重试';
 }
 
 export function isConflictError(err: unknown): boolean {

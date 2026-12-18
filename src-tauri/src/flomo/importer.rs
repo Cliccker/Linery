@@ -346,7 +346,7 @@ pub fn import_flomo_file(
 ) -> AppResult<ImportSummary> {
     if !file_path.exists() {
         return Err(AppError::InvalidInput(format!(
-            "Flomo export file does not exist: {}",
+            "未找到导入文件：{}",
             file_path.display()
         )));
     }

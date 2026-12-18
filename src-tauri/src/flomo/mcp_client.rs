@@ -239,7 +239,7 @@ impl McpStreamableClient {
         if status.as_u16() == 401 || status.as_u16() == 403 {
             let detail = resp.text().await.unwrap_or_default();
             return Err(AppError::McpAuth(format!(
-                "flomo MCP 鉴权失败 (HTTP {}): 请检查 Token 或重新进行 OAuth 授权。{}",
+                "授权验证失败（HTTP {}）：请检查 Token 或重新通过浏览器授权。{}",
                 status.as_u16(),
                 detail.chars().take(200).collect::<String>()
             )));
@@ -282,7 +282,7 @@ impl McpStreamableClient {
                 .get("message")
                 .and_then(|v| v.as_str())
                 .unwrap_or("Unknown MCP JSON-RPC error");
-            return Err(AppError::McpProtocol(format!("MCP RPC error: {}", msg)));
+            return Err(AppError::McpProtocol(format!("服务返回错误：{}", msg)));
         }
 
         rpc_value.get("result").cloned().ok_or_else(|| {

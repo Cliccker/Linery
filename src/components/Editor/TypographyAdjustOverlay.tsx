@@ -71,17 +71,17 @@ export function TypographyAdjustOverlay() {
       {/* Compact floating control bar anchored at bottom of document */}
       <section
         role="region"
-        aria-label="实时调节行距与页宽"
+        aria-label="调节行距与页宽"
         className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 w-[min(460px,calc(100%-32px))] rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-strong)] shadow-[var(--shadow-popover)] px-4 py-3.5 select-none"
       >
         <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-hairline)]">
           <div className="flex items-center gap-2 min-w-0">
             <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
             <span className="text-[13px] font-semibold text-[var(--ink-primary)]">
-              实时排版调节
+              调节行距与页宽
             </span>
             <span className="text-[11.5px] text-[var(--ink-muted)] truncate">
-              拖动滑块直接在当前文档预览
+              拖动滑块实时预览
             </span>
           </div>
           <button
@@ -181,7 +181,7 @@ export function TypographyAdjustOverlay() {
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[12px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] disabled:opacity-40 disabled:pointer-events-none transition-colors"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>还原默认值</span>
+            <span>恢复默认</span>
           </button>
 
           <div className="flex items-center gap-1.5">

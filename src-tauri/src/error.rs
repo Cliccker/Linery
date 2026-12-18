@@ -3,37 +3,37 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum AppError {
-    #[error("IO error: {0}")]
+    #[error("文件读写失败：{0}")]
     Io(#[from] std::io::Error),
 
-    #[error("Database error: {0}")]
+    #[error("本地数据读取失败：{0}")]
     Db(#[from] rusqlite::Error),
 
-    #[error("ZIP archive error: {0}")]
+    #[error("压缩包解析失败：{0}")]
     Zip(#[from] zip::result::ZipError),
 
-    #[error("HTTP request error: {0}")]
+    #[error("网络请求失败：{0}")]
     Http(#[from] reqwest::Error),
 
-    #[error("JSON serialization error: {0}")]
+    #[error("数据解析失败：{0}")]
     Json(#[from] serde_json::Error),
 
-    #[error("Pandoc error: {0}")]
+    #[error("导出失败：{0}")]
     Pandoc(String),
 
-    #[error("MCP authentication error: {0}")]
+    #[error("授权验证失败：{0}")]
     McpAuth(String),
 
-    #[error("MCP protocol error: {0}")]
+    #[error("同步通信失败：{0}")]
     McpProtocol(String),
 
-    #[error("Document conflict: {0}")]
+    #[error("文档冲突：{0}")]
     Conflict(String),
 
-    #[error("Invalid input: {0}")]
+    #[error("参数无效：{0}")]
     InvalidInput(String),
 
-    #[error("Internal error: {0}")]
+    #[error("内部错误：{0}")]
     Internal(String),
 }
 

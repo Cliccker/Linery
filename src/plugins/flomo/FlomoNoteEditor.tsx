@@ -54,7 +54,7 @@ export function FlomoNoteEditor({
   onChange,
   onSubmit,
   onCancel,
-  placeholder = '写下此刻的想法，输入 # 添加标签（如 #灵感/写作）…',
+  placeholder = '输入想法，使用 # 添加标签（如 #灵感/写作）…',
   autoFocus = true,
   minRows = 4,
   disabled = false,
@@ -218,7 +218,7 @@ export function FlomoNoteEditor({
         {suggestions.length > 0 && activeHashMatch && (
           <div className="absolute left-2 bottom-full mb-1 z-30 min-w-[180px] max-w-[260px] rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-strong)] shadow-md p-1">
             <div className="px-2 py-0.5 text-[10.5px] text-[var(--ink-muted)]">
-              选择已有标签 (Tab / Enter)
+              选择标签（Tab / Enter）
             </div>
             {suggestions.map((item, idx) => (
               <button
@@ -271,7 +271,7 @@ export function FlomoNoteEditor({
               key={t.tag}
               type="button"
               onClick={() => appendQuickTag(t.tag)}
-              title={`快速添加 #${t.tag}`}
+              title={`添加 #${t.tag}`}
               className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] border border-dashed border-[var(--border-strong)] text-[var(--ink-muted)] hover:text-[var(--accent)] hover:border-[var(--accent)] transition-colors"
             >
               <span>+ #{t.tag}</span>

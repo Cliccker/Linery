@@ -74,7 +74,7 @@ export default function App() {
 
       if (!targetPath) {
         const picked = await saveDialog({
-          title: opts?.saveAs ? '另存为 Markdown 文档' : '保存 Markdown 文档',
+          title: opts?.saveAs ? '另存为文档' : '保存文档',
           defaultPath: state.currentFileName || '未命名草稿.md',
           filters: [{ name: 'Markdown', extensions: ['md', 'markdown'] }],
         });
@@ -107,7 +107,7 @@ export default function App() {
           } catch {
             setExternalConflict({ kind: 'modified' });
           }
-          showToast('检测到外部修改，已暂停保存，请选择处理方式', 'error');
+          showToast('文档已被外部修改，已暂停保存，请选择处理方式', 'error');
         } else {
           showToast(`保存失败：${extractErrorMessage(err)}`, 'error');
         }
@@ -137,7 +137,7 @@ export default function App() {
       }
       if (!state.isDirty) {
         loadDocument(diskDoc.path, diskDoc.name, diskDoc.content, diskDoc.modifiedMs);
-        showToast('检测到外部修改，已自动重新加载', 'info');
+        showToast('文档已被外部修改，已自动重新加载', 'info');
       } else {
         setExternalConflict({
           kind: 'modified',
@@ -152,7 +152,7 @@ export default function App() {
 
   const handleOpenWorkspace = useCallback(async () => {
     const picked = await openDialog({
-      title: '选择本地文件夹工作区',
+      title: '选择工作区文件夹',
       directory: true,
       multiple: false,
     });
@@ -170,7 +170,7 @@ export default function App() {
         const doc = await api.readDocument(path);
         loadDocument(doc.path, doc.name, doc.content, doc.modifiedMs);
       } catch (err) {
-        showToast(`无法打开文件：${extractErrorMessage(err)}`, 'error');
+        showToast(`打开文档失败：${extractErrorMessage(err)}`, 'error');
       }
     },
     [handleSave, loadDocument, showToast]
@@ -178,7 +178,7 @@ export default function App() {
 
   const handleOpenSingleFile = useCallback(async () => {
     const picked = await openDialog({
-      title: '打开 Markdown 文件',
+      title: '打开文档',
       multiple: false,
       filters: [{ name: 'Markdown', extensions: ['md', 'markdown', 'txt'] }],
     });
@@ -237,7 +237,7 @@ export default function App() {
 
   const handleDeleteEntry = useCallback(
     async (path: string, name: string) => {
-      const ok = await confirm(`确定要删除「${name}」吗？此操作不可撤销。`, {
+      const ok = await confirm(`删除「${name}」后无法恢复，是否继续？`, {
         title: '确认删除',
         kind: 'warning',
       });
@@ -509,8 +509,8 @@ export default function App() {
         >
           <span className="text-[var(--ink-primary)]">
             {externalConflict.kind === 'deleted'
-              ? '当前文件在外部被移动或删除，编辑器仍保留了完整内容。'
-              : '检测到当前文件在外部发生了修改，且本地有未保存改动（已暂停自动保存）。'}
+              ? '当前文档已被外部移动或删除，编辑器仍保留当前内容。'
+              : '当前文档已被外部修改，本地有未保存改动，已暂停自动保存。'}
           </span>
           <div className="flex items-center gap-1.5">
             {externalConflict.kind === 'modified' && (
@@ -521,14 +521,14 @@ export default function App() {
                   try {
                     const doc = await api.readDocument(currentFilePath);
                     loadDocument(doc.path, doc.name, doc.content, doc.modifiedMs);
-                    showToast('已重新加载外部版本', 'info');
+                    showToast('已加载外部版本', 'info');
                   } catch (err) {
                     showToast(extractErrorMessage(err), 'error');
                   }
                 }}
                 className="px-2.5 py-1 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--ink-primary)]"
               >
-                重新加载外部版本
+                加载外部版本
               </button>
             )}
             <button
@@ -536,7 +536,7 @@ export default function App() {
               onClick={() => handleSave({ force: true })}
               className="px-2.5 py-1 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white"
             >
-              {externalConflict.kind === 'deleted' ? '重新写回原路径' : '保留我的内容并覆盖'}
+              {externalConflict.kind === 'deleted' ? '重新保存文档' : '覆盖外部文件'}
             </button>
             <button
               type="button"

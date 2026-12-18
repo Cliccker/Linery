@@ -25,7 +25,7 @@ export function StatusBar() {
   };
 
   const themeLabel =
-    theme === 'system' ? '跟随系统' : theme === 'light' ? '宣纸素墨' : '夜读松烟';
+    theme === 'system' ? '跟随系统' : theme === 'light' ? '浅色' : '深色';
 
   return (
     <footer
@@ -36,7 +36,7 @@ export function StatusBar() {
       <div className="flex items-center gap-3 tabular-nums">
         <span>{stats.totalWords} 字</span>
         <span className="text-[var(--ink-muted)]">·</span>
-        <span>约 {stats.readingMinutes} 分钟阅读</span>
+        <span>{stats.readingMinutes} 分钟阅读</span>
         <span className="text-[var(--ink-muted)] hidden sm:inline">·</span>
         <span className="hidden sm:inline">
           {isSaving ? (
@@ -57,17 +57,17 @@ export function StatusBar() {
         <button
           type="button"
           onClick={() => setFontPreset(fontPreset === 'serif' ? 'sans' : 'serif')}
-          title="切换正文阅读字体（衬线 / 无衬线）"
+          title="切换正文字体"
           className="flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] transition-colors"
         >
           <Type className="w-3 h-3" />
-          <span>{fontPreset === 'serif' ? '衬线' : '无衬线'}</span>
+          <span>{fontPreset === 'serif' ? '衬线体' : '无衬线体'}</span>
         </button>
 
         <button
           type="button"
           onClick={cycleTheme}
-          title={`当前主题：${themeLabel}（点击切换）`}
+          title={`切换主题（当前：${themeLabel}）`}
           className="flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] transition-colors"
         >
           {theme === 'system' ? (

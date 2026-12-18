@@ -148,7 +148,7 @@ export function LeftSidebar({
               {node.isDir && (
                 <button
                   type="button"
-                  title="在此文件夹内新建文档"
+                  title="新建文档"
                   onClick={(e) => {
                     e.stopPropagation();
                     setExpandedDirs((prev) => ({ ...prev, [node.path]: true }));
@@ -194,7 +194,7 @@ export function LeftSidebar({
               <div style={{ paddingLeft: `${24 + depth * 14}px` }} className="pr-2 py-1">
                 <input
                   autoFocus
-                  placeholder="文档名 (如 随笔.md)"
+                  placeholder="文档名（如 随笔.md）"
                   value={creatingName}
                   onChange={(e) => setCreatingName(e.target.value)}
                   onBlur={handleCreateSubmit}
@@ -251,7 +251,7 @@ export function LeftSidebar({
           <div className="flex items-center gap-0.5">
             <button
               type="button"
-              title="新建 Markdown 文档"
+              title="新建文档"
               onClick={() => {
                 setCreatingParentDir(workspace.rootPath);
                 setCreatingKind('file');
@@ -287,9 +287,10 @@ export function LeftSidebar({
                 <button
                   type="button"
                   onClick={onOpenWorkspace}
+                  title="切换工作区"
                   className="text-[11px] normal-case hover:text-[var(--accent)]"
                 >
-                  切换
+                  切换工作区
                 </button>
               </div>
 
@@ -297,7 +298,7 @@ export function LeftSidebar({
                 <div className="px-2 pb-2">
                   <input
                     autoFocus
-                    placeholder={creatingKind === 'file' ? '文档名 (如 随笔.md)' : '文件夹名称'}
+                    placeholder={creatingKind === 'file' ? '文档名（如 随笔.md）' : '文件夹名称'}
                     value={creatingName}
                     onChange={(e) => setCreatingName(e.target.value)}
                     onBlur={handleCreateSubmit}
@@ -317,7 +318,7 @@ export function LeftSidebar({
                 workspace.tree.map((node) => renderNode(node, 0))
               ) : (
                 <p className="px-2.5 py-6 text-center text-[12px] text-[var(--ink-muted)]">
-                  当前目录暂无 Markdown 文档
+                  当前文件夹暂无文档
                 </p>
               )}
             </>
@@ -325,7 +326,7 @@ export function LeftSidebar({
             <div className="px-3 py-8 flex flex-col items-center text-center gap-3">
               <FolderOpen className="w-7 h-7 text-[var(--ink-muted)] stroke-[1.5]" />
               <p className="text-[12.5px] text-[var(--ink-secondary)] leading-relaxed">
-                打开一个本地文件夹作为写作工作区，或直接打开单个 Markdown 文档。
+                打开本地文件夹作为工作区，或直接打开单个文档。
               </p>
               <div className="flex flex-col gap-1.5 w-full">
                 <button
@@ -333,14 +334,14 @@ export function LeftSidebar({
                   onClick={onOpenWorkspace}
                   className="w-full py-1.5 px-3 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[12.5px] font-medium transition-colors"
                 >
-                  打开文件夹
+                  打开工作区
                 </button>
                 <button
                   type="button"
                   onClick={onOpenSingleFile}
                   className="w-full py-1.5 px-3 rounded-md border border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--ink-primary)] text-[12.5px] transition-colors"
                 >
-                  打开单个文件
+                  打开文档
                 </button>
               </div>
             </div>

@@ -113,7 +113,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
     try {
       const summary = await api.flomoImportFile(picked);
       showToast(
-        `导入完成：共解析 ${summary.totalParsed} 条（新增 ${summary.inserted}，更新 ${summary.updated}，跳过 ${summary.skipped}）`,
+        `导入完成：${summary.totalParsed} 条卡片（新增 ${summary.inserted} 条、更新 ${summary.updated} 条、跳过 ${summary.skipped} 条）`,
         'success'
       );
       await refreshFlomoData(search, selectedTag);
@@ -129,14 +129,14 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
     try {
       const res = await api.flomoSyncIncremental();
       showToast(
-        `flomo 同步完成：拉取 ${res.fetched} 条（新增 ${res.inserted}，更新 ${res.updated}）`,
+        `同步完成：拉取 ${res.fetched} 条卡片（新增 ${res.inserted} 条、更新 ${res.updated} 条）`,
         'success'
       );
       await refreshFlomoData(search, selectedTag);
     } catch (err) {
       const msg = extractErrorMessage(err);
       showToast(msg, 'error');
-      if (msg.includes('鉴权') || msg.includes('Token') || msg.includes('401')) {
+      if (msg.includes('授权') || msg.includes('鉴权') || msg.includes('Token') || msg.includes('401')) {
         openSettingsModal('plugins');
       }
     } finally {
@@ -160,7 +160,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
     try {
       const res = await api.flomoUpdateMemo(editingMemoId, editingText, true);
       if (res.syncedToCloud) {
-        showToast('已更新卡片并同步至 flomo 云端', 'success');
+        showToast('已更新卡片并同步至云端', 'success');
       } else {
         showToast(res.note ?? '已更新本地卡片', 'info');
       }
@@ -181,27 +181,27 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
       .join('\n');
     const block = `\n${quotedLines}\n> — flomo · ${memo.createdAt}\n\n`;
     onInsertMarkdown(block);
-    showToast('已以引用块插入正文', 'info');
+    showToast('已插入引用', 'info');
   };
 
   const insertPlainMd = (memo: FlomoMemo) => {
     onInsertMarkdown(`\n${memo.contentMd}\n\n`);
-    showToast('已插入正文光标处', 'info');
+    showToast('已插入正文', 'info');
   };
 
   const copyMemo = async (memo: FlomoMemo) => {
     try {
       await navigator.clipboard.writeText(memo.contentMd);
-      showToast('已复制到剪贴板', 'info');
+      showToast('已复制内容', 'info');
     } catch {
-      showToast('复制失败', 'error');
+      showToast('复制失败：无法访问剪贴板，请检查系统权限', 'error');
     }
   };
 
   const deleteLocalMemo = async (memo: FlomoMemo) => {
     try {
       await api.flomoDeleteLocalMemo(memo.id);
-      showToast('已从本地卡片库移除', 'info');
+      showToast('已移除本地卡片', 'info');
       await refreshFlomoData(search, selectedTag);
     } catch (err) {
       showToast(extractErrorMessage(err), 'error');
@@ -215,11 +215,11 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
             <span className="text-[13px] font-semibold text-[var(--ink-primary)]">
-              flomo 灵感卡片
+              flomo 卡片
             </span>
             {stats && (
               <span className="text-[11px] tabular-nums text-[var(--ink-muted)]">
-                ({stats.totalMemos})
+                {stats.totalMemos} 条
               </span>
             )}
           </div>
@@ -234,7 +234,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
           <button
             type="button"
             onClick={() => openFlomoComposer('')}
-            title="新建 flomo 卡片并写入云端"
+            title="新建 flomo 卡片"
             aria-label="新建 flomo 卡片"
             className="p-1.5 rounded-md text-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors"
           >
@@ -244,8 +244,8 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
             type="button"
             disabled={syncing}
             onClick={handleSyncIncremental}
-            title="从 flomo MCP 增量同步"
-            aria-label="从 flomo MCP 增量同步"
+            title="同步云端卡片"
+            aria-label="同步云端卡片"
             className="p-1.5 rounded-md text-[var(--ink-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-subtle)] disabled:opacity-50 transition-colors"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
@@ -254,8 +254,8 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
             type="button"
             disabled={importing}
             onClick={handleImportZip}
-            title="导入 flomo 导出包 (.zip / .html)"
-            aria-label="导入 flomo 导出包"
+            title="导入导出包 (.zip / .html)"
+            aria-label="导入导出包"
             className="p-1.5 rounded-md text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] disabled:opacity-50 transition-colors"
           >
             <FileArchive className="w-3.5 h-3.5" />
@@ -263,8 +263,8 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
           <button
             type="button"
             onClick={() => openSettingsModal('plugins')}
-            title="前往设置管理 flomo 插件"
-            aria-label="flomo 插件设置"
+            title="打开插件设置"
+            aria-label="打开插件设置"
             className="p-1.5 rounded-md text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
           >
             <Settings2 className="w-3.5 h-3.5" />
@@ -280,7 +280,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
             type="search"
             value={search}
             onChange={(e) => setFlomoSearch(e.target.value)}
-            placeholder="检索卡片内容或标签…"
+            placeholder="搜索卡片内容或标签…"
             className="flex-1 min-w-0 bg-transparent text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
           />
           {search && (
@@ -373,7 +373,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
                       <button
                         type="button"
                         onClick={() => startEditMemo(memo)}
-                        title="编辑此条卡片（支持 #标签 自动渲染）"
+                        title="编辑卡片"
                         className="p-1 rounded hover:bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--accent)]"
                       >
                         <Pencil className="w-3.5 h-3.5" />
@@ -381,7 +381,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
                       <button
                         type="button"
                         onClick={() => insertAsQuote(memo)}
-                        title="以引用块插入正文"
+                        title="插入为引用"
                         className="p-1 rounded hover:bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--accent)]"
                       >
                         <Quote className="w-3.5 h-3.5" />
@@ -389,7 +389,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
                       <button
                         type="button"
                         onClick={() => insertPlainMd(memo)}
-                        title="直接插入正文"
+                        title="插入正文"
                         className="p-1 rounded hover:bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                       >
                         <ArrowDownToLine className="w-3.5 h-3.5" />
@@ -397,7 +397,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
                       <button
                         type="button"
                         onClick={() => copyMemo(memo)}
-                        title="复制 Markdown"
+                        title="复制内容"
                         className="p-1 rounded hover:bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                       >
                         <Copy className="w-3.5 h-3.5" />
@@ -405,7 +405,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
                       <button
                         type="button"
                         onClick={() => deleteLocalMemo(memo)}
-                        title="从本地卡片库移除"
+                        title="移除本地卡片"
                         className="p-1 rounded hover:bg-[var(--bg-subtle)] text-[var(--ink-muted)] hover:text-[var(--danger)]"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -426,7 +426,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
                     />
                     {!memo.flomoSlug && (
                       <p className="mt-1.5 text-[11px] text-[var(--ink-muted)]">
-                        提示：该卡片暂无云端 ID，保存将仅更新本地库。
+                        该卡片未关联云端，保存仅更新本地内容。
                       </p>
                     )}
                   </div>
@@ -437,7 +437,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
                       return bodyText ? (
                         <div
                           onDoubleClick={() => startEditMemo(memo)}
-                          title="双击可编辑此卡片"
+                          title="双击编辑卡片"
                           className="text-[13px] leading-[1.68] text-[var(--ink-primary)] whitespace-pre-wrap break-words cursor-text"
                         >
                           {bodyText}
@@ -490,8 +490,8 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
           <div className="py-10 px-4 text-center flex flex-col items-center gap-3">
             <p className="text-[12.5px] text-[var(--ink-secondary)] leading-relaxed">
               {search || selectedTag
-                ? '没有找到匹配的 flomo 卡片。'
-                : '尚未导入或同步 flomo 卡片。你可以导入导出包，或在「设置 → 插件」配置 MCP 后增量同步与云端写入。'}
+                ? '未找到匹配的 flomo 卡片。'
+                : '暂无 flomo 卡片。可导入导出包，或在「设置 → 插件」配置云端同步。'}
             </p>
             {!search && !selectedTag && (
               <div className="flex flex-col gap-1.5 w-full max-w-[200px]">
@@ -501,14 +501,14 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
                   onClick={handleImportZip}
                   className="py-1.5 px-3 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[12.5px] font-medium transition-colors"
                 >
-                  {importing ? '正在解析导入…' : '导入 flomo 导出包'}
+                  {importing ? '导入中…' : '导入导出包'}
                 </button>
                 <button
                   type="button"
                   onClick={() => openSettingsModal('plugins')}
                   className="py-1.5 px-3 rounded-md border border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--ink-primary)] text-[12.5px] transition-colors"
                 >
-                  配置 flomo MCP
+                  配置云端同步
                 </button>
               </div>
             )}

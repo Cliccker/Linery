@@ -49,7 +49,7 @@ export function FlomoComposerModal() {
       state.setFlomoStats(stats);
       setDraft('');
       setOpen(false);
-      showToast('已写入 flomo 云端并同步至本地卡片库', 'success');
+      showToast('已发送至 flomo 并同步到本地', 'success');
     } catch (err) {
       setErrorMsg(extractErrorMessage(err));
     } finally {
@@ -71,17 +71,17 @@ export function FlomoComposerModal() {
             id="flomo-composer-title"
             className="text-[15px] font-semibold text-[var(--ink-primary)]"
           >
-            写入 flomo 灵感卡片
+            新建 flomo 卡片
           </h1>
           <p className="text-[12px] text-[var(--ink-secondary)] mt-0.5">
-            输入 <code className="px-1 rounded bg-[var(--bg-subtle)]">#标签</code> 自动渲染，按{' '}
-            <kbd className="px-1 rounded bg-[var(--bg-subtle)]">Ctrl+Enter</kbd> 发送至 flomo 云端
+            输入 <code className="px-1 rounded bg-[var(--bg-subtle)]">#标签</code> 自动识别，按{' '}
+            <kbd className="px-1 rounded bg-[var(--bg-subtle)]">Ctrl+Enter</kbd> 发送
           </p>
         </div>
         <button
           type="button"
           onClick={() => setOpen(false)}
-          aria-label="关闭速记窗口"
+          aria-label="关闭弹窗"
           className="p-1.5 rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
         >
           <X className="w-4 h-4" />
@@ -110,7 +110,7 @@ export function FlomoComposerModal() {
               className="self-start inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[var(--ink-primary)] text-[11.5px]"
             >
               <Settings2 className="w-3 h-3" />
-              <span>前往「设置 → 插件」配置 flomo 凭证</span>
+              <span>前往「设置 → 插件」配置凭证</span>
             </button>
           </div>
         )}
@@ -131,7 +131,7 @@ export function FlomoComposerModal() {
           className="flex items-center gap-1.5 px-4 py-1.5 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white text-[13px] font-medium transition-colors"
         >
           <Send className="w-3.5 h-3.5" />
-          <span>{submitting ? '正在写入云端…' : '发送到 flomo'}</span>
+          <span>{submitting ? '发送中…' : '发送到 flomo'}</span>
         </button>
       </div>
     </dialog>

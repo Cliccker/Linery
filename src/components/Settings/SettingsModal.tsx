@@ -25,18 +25,18 @@ const NAV_ITEMS: { id: SettingsTab; label: string; icon: typeof Palette }[] = [
 ];
 
 const SHORTCUTS = [
-  { keys: 'Ctrl / Cmd + ,', desc: '打开设置中心' },
-  { keys: 'Ctrl / Cmd + /', desc: '切换「实时渲染模式」与「纯源码模式」' },
-  { keys: 'Ctrl / Cmd + S', desc: '立即保存当前文档' },
-  { keys: 'Ctrl / Cmd + Shift + S', desc: '另存为新文件' },
-  { keys: 'Ctrl / Cmd + N', desc: '新建空白文档' },
-  { keys: 'Ctrl / Cmd + O', desc: '打开单个 Markdown 文件' },
-  { keys: 'Ctrl / Cmd + Shift + O', desc: '打开本地文件夹工作区' },
-  { keys: 'Ctrl / Cmd + P', desc: '快速切换工作区文件' },
-  { keys: 'Ctrl / Cmd + \\', desc: '折叠 / 展开左侧栏（文档树 / 大纲）' },
-  { keys: 'Ctrl / Cmd + E', desc: '打开 Pandoc 导出弹窗' },
-  { keys: 'Ctrl / Cmd + Shift + J', desc: '切换专注写作模式（Esc 退出）' },
-  { keys: 'Ctrl / Cmd + Shift + F', desc: '折叠 / 展开 flomo 侧栏（启用插件时）' },
+  { keys: 'Ctrl / Cmd + ,', desc: '打开设置' },
+  { keys: 'Ctrl / Cmd + /', desc: '切换编辑模式（实时渲染 / 纯源码）' },
+  { keys: 'Ctrl / Cmd + S', desc: '保存文档' },
+  { keys: 'Ctrl / Cmd + Shift + S', desc: '另存为文档' },
+  { keys: 'Ctrl / Cmd + N', desc: '新建文档' },
+  { keys: 'Ctrl / Cmd + O', desc: '打开文档' },
+  { keys: 'Ctrl / Cmd + Shift + O', desc: '打开工作区' },
+  { keys: 'Ctrl / Cmd + P', desc: '切换文档' },
+  { keys: 'Ctrl / Cmd + \\', desc: '切换左侧栏（文档 / 大纲）' },
+  { keys: 'Ctrl / Cmd + E', desc: '导出文档' },
+  { keys: 'Ctrl / Cmd + Shift + J', desc: '切换专注模式（Esc 退出）' },
+  { keys: 'Ctrl / Cmd + Shift + F', desc: '切换 flomo 侧栏（启用插件时）' },
 ];
 
 export function SettingsModal() {
@@ -156,7 +156,7 @@ export function SettingsModal() {
                   <div>
                     <div className="text-[var(--ink-primary)]">主题色彩</div>
                     <div className="text-[11.5px] text-[var(--ink-secondary)]">
-                      默认跟随操作系统外观切换宣纸素墨 / 夜读松烟
+                      默认跟随系统切换浅色与深色纸墨主题
                     </div>
                   </div>
                   <div className="flex items-center p-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-hairline)]">
@@ -201,7 +201,7 @@ export function SettingsModal() {
                           : 'text-[var(--ink-secondary)]'
                       }`}
                     >
-                      人文衬线
+                      衬线体
                     </button>
                     <button
                       type="button"
@@ -212,7 +212,7 @@ export function SettingsModal() {
                           : 'text-[var(--ink-secondary)]'
                       }`}
                     >
-                      现代无衬线
+                      无衬线体
                     </button>
                   </div>
                 </div>
@@ -221,7 +221,7 @@ export function SettingsModal() {
                   <div>
                     <div className="text-[var(--ink-primary)]">行距与页宽</div>
                     <div className="text-[11.5px] text-[var(--ink-secondary)]">
-                      设置时自动隐藏弹窗，在当前编辑文档上拖动滑块实时预览
+                      调节时隐藏此窗口，直接在当前文档实时预览
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -234,7 +234,7 @@ export function SettingsModal() {
                       className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[12px] font-medium bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
                     >
                       <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--accent)]" />
-                      <span>实时调节</span>
+                      <span>调节行距与页宽</span>
                     </button>
                   </div>
                 </div>
@@ -268,9 +268,9 @@ export function SettingsModal() {
 
                 <label className="flex items-center justify-between gap-4 cursor-pointer">
                   <div>
-                    <div className="text-[var(--ink-primary)]">本地文件自动保存</div>
+                    <div className="text-[var(--ink-primary)]">自动保存</div>
                     <div className="text-[11.5px] text-[var(--ink-secondary)]">
-                      停止输入后自动原子写入磁盘，遇到外部更改冲突会自动暂停保护
+                      停止输入后自动保存，遇到外部修改冲突时自动暂停
                     </div>
                   </div>
                   <input
@@ -284,7 +284,7 @@ export function SettingsModal() {
                 {preferences.autoSaveEnabled && (
                   <div className="flex items-center justify-between gap-4">
                     <div className="text-[var(--ink-secondary)] text-[12.5px]">
-                      自动保存防抖延迟
+                      自动保存延迟
                     </div>
                     <select
                       value={preferences.autoSaveDelayMs}
@@ -315,13 +315,13 @@ export function SettingsModal() {
                           ? ` · PDF 引擎：${pandocEnv.pdfEngines.join(', ')}`
                           : ' · 未检测到本地 PDF 引擎'
                       }`
-                    : '未在 PATH 中检测到 Pandoc，可在下方指定可执行文件路径'}
+                    : '未检测到 Pandoc，请在下方指定程序路径'}
                 </p>
               </div>
 
               <label className="flex flex-col gap-1">
                 <span className="text-[12px] text-[var(--ink-secondary)]">
-                  Pandoc 可执行路径（留空默认使用系统 PATH）
+                  Pandoc 程序路径（留空则自动查找）
                 </span>
                 <input
                   value={preferences.pandocPath}
@@ -361,19 +361,19 @@ export function SettingsModal() {
 
               <label className="flex flex-col gap-1">
                 <span className="text-[12px] text-[var(--ink-secondary)]">
-                  默认 Word 样式模板（--reference-doc）
+                  默认 Word 样式模板
                 </span>
                 <input
                   value={preferences.pandocDefaultReferenceDoc}
                   onChange={(e) => updatePref('pandocDefaultReferenceDoc', e.target.value)}
-                  placeholder="可选：本地 .docx 模板绝对路径"
+                  placeholder="可选：本地 .docx 模板路径"
                   className="px-2.5 py-1.5 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-[12.5px]"
                 />
               </label>
 
               <label className="flex flex-col gap-1">
                 <span className="text-[12px] text-[var(--ink-secondary)]">
-                  默认额外 CLI 参数
+                  自定义命令行参数
                 </span>
                 <input
                   value={preferences.pandocDefaultExtraArgs}
@@ -391,7 +391,7 @@ export function SettingsModal() {
                     onChange={(e) => updatePref('pandocDefaultToc', e.target.checked)}
                     className="accent-[var(--accent)]"
                   />
-                  <span>导出时默认自动生成目录（`--toc`）</span>
+                  <span>导出时默认生成目录</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
@@ -400,7 +400,7 @@ export function SettingsModal() {
                     onChange={(e) => updatePref('pandocDefaultNumberSections', e.target.checked)}
                     className="accent-[var(--accent)]"
                   />
-                  <span>导出时默认章节标题编号（`--number-sections`）</span>
+                  <span>导出时默认章节编号</span>
                 </label>
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
@@ -409,7 +409,7 @@ export function SettingsModal() {
                     onChange={(e) => updatePref('pandocDefaultEmbedPaperCss', e.target.checked)}
                     className="accent-[var(--accent)]"
                   />
-                  <span>导出 HTML 时默认内嵌「纸墨人文」阅读样式</span>
+                  <span>导出 HTML 时默认内嵌纸墨阅读样式</span>
                 </label>
               </div>
             </section>
@@ -422,7 +422,7 @@ export function SettingsModal() {
                   已安装插件
                 </h2>
                 <p className="text-[12px] text-[var(--ink-secondary)] mt-0.5">
-                  按需开启扩展功能；停用后对应界面入口与右键菜单将自动隐藏，保持核心写作界面纯净。
+                  按需启用扩展功能，停用后将隐藏对应入口。
                 </p>
               </div>
 
@@ -454,7 +454,7 @@ export function SettingsModal() {
                           type="checkbox"
                           checked={isEnabled}
                           onChange={(e) => togglePlugin(plugin.id, e.target.checked)}
-                          aria-label={`开关 ${plugin.name}`}
+                          aria-label={`启用或停用 ${plugin.name}`}
                           className="sr-only peer"
                         />
                         <div className="w-9 h-5 rounded-full bg-[var(--border-strong)] peer-checked:bg-[var(--accent)] transition-colors after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:w-4 after:h-4 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-4" />
@@ -472,7 +472,7 @@ export function SettingsModal() {
             <section className="flex flex-col gap-4">
               <div>
                 <h2 className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
-                  键盘快捷键
+                  快捷键
                 </h2>
                 <div className="mt-2 rounded-lg border border-[var(--border-hairline)] overflow-hidden">
                   {SHORTCUTS.map((row, idx) => (
@@ -500,7 +500,7 @@ export function SettingsModal() {
                   onClick={() => openUrl(GITHUB_RELEASES_URL)}
                   className="text-[var(--accent)] hover:underline shrink-0"
                 >
-                  查看更新 (Releases)
+                  检查更新
                 </button>
               </div>
             </section>

@@ -13,7 +13,7 @@ function FlomoTopbarButton() {
     <button
       type="button"
       onClick={toggleRightSidebar}
-      title="flomo 灵感卡片侧栏 (Ctrl+Shift+F)"
+      title="切换 flomo 侧栏 (Ctrl+Shift+F)"
       aria-label="切换 flomo 侧栏"
       className={`flex items-center gap-1 px-2 py-1 rounded-md text-[12px] transition-colors ${
         rightSidebarOpen
@@ -29,9 +29,9 @@ function FlomoTopbarButton() {
 
 export const flomoPlugin: LineryPlugin = {
   id: 'flomo',
-  name: 'flomo 卡片笔记',
+  name: 'flomo 卡片',
   description:
-    '接入 flomo 卡片笔记：支持导出包导入、本地 FTS5 中文全文检索、MCP 增量同步、编辑器右键写入云端以及单条卡片编辑与 #标签 实时渲染。',
+    '接入 flomo 卡片：支持导入导出包、本地中文全文检索、云端增量同步、选中文本快速写入，以及卡片编辑与 #标签 渲染。',
   version: '0.2.0',
   defaultEnabled: false,
   TopbarButton: FlomoTopbarButton,

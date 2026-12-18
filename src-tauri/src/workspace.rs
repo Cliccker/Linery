@@ -123,7 +123,7 @@ pub fn open_workspace(path: &str) -> AppResult<WorkspaceSnapshot> {
     let root = PathBuf::from(path);
     if !root.exists() || !root.is_dir() {
         return Err(AppError::InvalidInput(format!(
-            "Workspace directory does not exist: {}",
+            "工作区文件夹不存在：{}",
             path
         )));
     }
@@ -145,7 +145,7 @@ pub fn read_document(path: &str) -> AppResult<DocumentPayload> {
     let p = PathBuf::from(path);
     if !p.exists() || !p.is_file() {
         return Err(AppError::InvalidInput(format!(
-            "Document does not exist: {}",
+            "文档不存在：{}",
             path
         )));
     }
@@ -207,7 +207,7 @@ pub fn write_document_checked(
 pub fn write_document_atomic(path: &str, content: &str) -> AppResult<SaveResult> {
     let target = PathBuf::from(path);
     let parent = target.parent().ok_or_else(|| {
-        AppError::InvalidInput(format!("Invalid target path without parent: {}", path))
+        AppError::InvalidInput(format!("保存路径无效，缺少父目录：{}", path))
     })?;
     if !parent.exists() {
         fs::create_dir_all(parent)?;
@@ -238,7 +238,9 @@ pub fn write_document_atomic(path: &str, content: &str) -> AppResult<SaveResult>
 pub fn create_file(parent_dir: &str, raw_name: &str) -> AppResult<DocumentPayload> {
     let trimmed = raw_name.trim();
     if trimmed.is_empty() || trimmed.contains('/') || trimmed.contains('\\') {
-        return Err(AppError::InvalidInput("Invalid file name".to_string()));
+        return Err(AppError::InvalidInput(
+            "文档名无效：名称为空或包含 /、\\ 字符".to_string(),
+        ));
     }
     let file_name = if trimmed.contains('.') {
         trimmed.to_string()
@@ -248,7 +250,7 @@ pub fn create_file(parent_dir: &str, raw_name: &str) -> AppResult<DocumentPayloa
     let target = Path::new(parent_dir).join(&file_name);
     if target.exists() {
         return Err(AppError::InvalidInput(format!(
-            "File already exists: {}",
+            "文档已存在：{}",
             file_name
         )));
     }
@@ -264,12 +266,14 @@ pub fn create_file(parent_dir: &str, raw_name: &str) -> AppResult<DocumentPayloa
 pub fn create_folder(parent_dir: &str, raw_name: &str) -> AppResult<String> {
     let trimmed = raw_name.trim();
     if trimmed.is_empty() || trimmed.contains('/') || trimmed.contains('\\') {
-        return Err(AppError::InvalidInput("Invalid folder name".to_string()));
+        return Err(AppError::InvalidInput(
+            "文件夹名无效：名称为空或包含 /、\\ 字符".to_string(),
+        ));
     }
     let target = Path::new(parent_dir).join(trimmed);
     if target.exists() {
         return Err(AppError::InvalidInput(format!(
-            "Folder already exists: {}",
+            "文件夹已存在：{}",
             trimmed
         )));
     }
@@ -280,22 +284,24 @@ pub fn create_folder(parent_dir: &str, raw_name: &str) -> AppResult<String> {
 pub fn rename_entry(old_path: &str, new_name: &str) -> AppResult<String> {
     let trimmed = new_name.trim();
     if trimmed.is_empty() || trimmed.contains('/') || trimmed.contains('\\') {
-        return Err(AppError::InvalidInput("Invalid new name".to_string()));
+        return Err(AppError::InvalidInput(
+            "新名称无效：名称为空或包含 /、\\ 字符".to_string(),
+        ));
     }
     let src = PathBuf::from(old_path);
     if !src.exists() {
         return Err(AppError::InvalidInput(format!(
-            "Source path does not exist: {}",
+            "原路径不存在：{}",
             old_path
         )));
     }
     let parent = src
         .parent()
-        .ok_or_else(|| AppError::InvalidInput("Cannot rename root path".to_string()))?;
+        .ok_or_else(|| AppError::InvalidInput("无法重命名根目录".to_string()))?;
     let dst = parent.join(trimmed);
     if dst.exists() {
         return Err(AppError::InvalidInput(format!(
-            "Target already exists: {}",
+            "目标名称已存在：{}",
             trimmed
         )));
     }
@@ -307,7 +313,7 @@ pub fn delete_entry(path: &str) -> AppResult<()> {
     let target = PathBuf::from(path);
     if !target.exists() {
         return Err(AppError::InvalidInput(format!(
-            "Path does not exist: {}",
+            "路径不存在：{}",
             path
         )));
     }

@@ -77,7 +77,7 @@ export function FlomoPluginSettings() {
       setHasToken(cfg.hasToken);
       setFlomoMcpConfig(cfg);
       setToken('');
-      showToast('flomo MCP 配置已保存', 'success');
+      showToast('同步配置已保存', 'success');
     } catch (err) {
       setErrorMsg(extractErrorMessage(err));
     } finally {
@@ -106,7 +106,7 @@ export function FlomoPluginSettings() {
       const cfg = await api.flomoOAuthLogin(endpoint);
       setHasToken(cfg.hasToken);
       setFlomoMcpConfig(cfg);
-      showToast('flomo OAuth 授权成功并已持久化凭证', 'success');
+      showToast('授权成功，已保存登录凭证', 'success');
     } catch (err) {
       setErrorMsg(extractErrorMessage(err));
     } finally {
@@ -126,7 +126,7 @@ export function FlomoPluginSettings() {
     try {
       const summary = await api.flomoImportFile(picked);
       showToast(
-        `导入完成：共解析 ${summary.totalParsed} 条（新增 ${summary.inserted}，更新 ${summary.updated}）`,
+        `导入完成：${summary.totalParsed} 条卡片（新增 ${summary.inserted} 条、更新 ${summary.updated} 条）`,
         'success'
       );
       await reloadLocalFlomo();
@@ -143,7 +143,7 @@ export function FlomoPluginSettings() {
     try {
       const res = await api.flomoReconcileDeleted();
       showToast(
-        `核对完成：共检查 ${res.checked} 条，清理 ${res.removed} 条云端已删除笔记`,
+        `核对完成：检查 ${res.checked} 条卡片，清理 ${res.removed} 条已删卡片`,
         'success'
       );
       await reloadLocalFlomo();
@@ -169,13 +169,13 @@ export function FlomoPluginSettings() {
           className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[12px]"
         >
           <FileArchive className="w-3.5 h-3.5" />
-          <span>{importing ? '导入中…' : '导入 ZIP / HTML'}</span>
+          <span>{importing ? '导入中…' : '导入导出包'}</span>
         </button>
       </div>
 
       {/* MCP Endpoint */}
       <label className="flex flex-col gap-1">
-        <span className="text-[12px] text-[var(--ink-secondary)]">MCP 服务器地址</span>
+        <span className="text-[12px] text-[var(--ink-secondary)]">同步服务地址</span>
         <input
           value={endpoint}
           onChange={(e) => setEndpoint(e.target.value)}
@@ -188,7 +188,7 @@ export function FlomoPluginSettings() {
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between">
           <span className="text-[12px] text-[var(--ink-secondary)]">
-            访问凭证（OAuth 2.1 / Bearer Token）
+            访问凭证（授权或 Token）
           </span>
           {hasToken && (
             <span className="text-[11px] text-[var(--sage)] inline-flex items-center gap-1">
@@ -202,7 +202,7 @@ export function FlomoPluginSettings() {
           onChange={(e) => setToken(e.target.value)}
           placeholder={
             hasToken
-              ? '已安全持久化（留空保持不变，或输入新 Token 覆盖）'
+              ? '已保存凭证（留空保持不变，输入新 Token 将覆盖）'
               : '粘贴 flomo 后台「设置 → MCP / API → Token 连接」密钥'
           }
           className="px-2.5 py-1.5 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-[12.5px]"
@@ -215,7 +215,7 @@ export function FlomoPluginSettings() {
             className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[12px]"
           >
             <KeyRound className="w-3.5 h-3.5" />
-            <span>{oauthRunning ? '等待浏览器授权…' : 'OAuth 浏览器授权'}</span>
+            <span>{oauthRunning ? '等待浏览器授权…' : '通过浏览器授权'}</span>
           </button>
           <button
             type="button"
@@ -236,7 +236,7 @@ export function FlomoPluginSettings() {
             className="inline-flex items-center gap-1 px-2 py-1 text-[11.5px] text-[var(--ink-secondary)] hover:text-[var(--accent)]"
           >
             <ExternalLink className="w-3 h-3" />
-            <span>flomo 文档</span>
+            <span>查看帮助文档</span>
           </button>
         </div>
       </div>
@@ -263,7 +263,7 @@ export function FlomoPluginSettings() {
             className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] disabled:opacity-50 text-[12px]"
           >
             <Trash2 className="w-3.5 h-3.5" />
-            <span>{reconciling ? '核对中…' : '清理云端已删笔记'}</span>
+            <span>{reconciling ? '核对中…' : '清理已删卡片'}</span>
           </button>
           <button
             type="button"
@@ -271,7 +271,7 @@ export function FlomoPluginSettings() {
             onClick={handleSave}
             className="px-3 py-1 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white text-[12px] font-medium"
           >
-            {saving ? '保存中…' : '保存 MCP 配置'}
+            {saving ? '保存中…' : '保存同步配置'}
           </button>
         </div>
       </div>

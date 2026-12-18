@@ -149,7 +149,7 @@ export function Topbar({
               >
                 <span className="flex items-center gap-2">
                   <FilePlus2 className="w-3.5 h-3.5 text-[var(--ink-muted)]" />
-                  <span>新建文件</span>
+                  <span>新建文档</span>
                 </span>
                 <span className="text-[11px] text-[var(--ink-muted)] font-mono">Ctrl+N</span>
               </button>
@@ -162,7 +162,7 @@ export function Topbar({
               >
                 <span className="flex items-center gap-2">
                   <FileInput className="w-3.5 h-3.5 text-[var(--ink-muted)]" />
-                  <span>打开文件…</span>
+                  <span>打开文档…</span>
                 </span>
                 <span className="text-[11px] text-[var(--ink-muted)] font-mono">Ctrl+O</span>
               </button>
@@ -175,7 +175,7 @@ export function Topbar({
               >
                 <span className="flex items-center gap-2">
                   <FolderOpen className="w-3.5 h-3.5 text-[var(--ink-muted)]" />
-                  <span>打开文件夹工作区…</span>
+                  <span>打开工作区…</span>
                 </span>
                 <span className="text-[11px] text-[var(--ink-muted)] font-mono">Ctrl+⇧+O</span>
               </button>
@@ -188,7 +188,7 @@ export function Topbar({
               >
                 <span className="flex items-center gap-2">
                   <Search className="w-3.5 h-3.5 text-[var(--ink-muted)]" />
-                  <span>快速切换文档</span>
+                  <span>切换文档</span>
                 </span>
                 <span className="text-[11px] text-[var(--ink-muted)] font-mono">Ctrl+P</span>
               </button>
@@ -203,7 +203,7 @@ export function Topbar({
               >
                 <span className="flex items-center gap-2">
                   <Save className="w-3.5 h-3.5 text-[var(--ink-muted)]" />
-                  <span>保存</span>
+                  <span>保存文档</span>
                 </span>
                 <span className="text-[11px] text-[var(--ink-muted)] font-mono">Ctrl+S</span>
               </button>
@@ -229,7 +229,7 @@ export function Topbar({
               >
                 <span className="flex items-center gap-2">
                   <Download className="w-3.5 h-3.5 text-[var(--ink-muted)]" />
-                  <span>导出为…</span>
+                  <span>导出文档…</span>
                 </span>
                 <span className="text-[11px] text-[var(--ink-muted)] font-mono">Ctrl+E</span>
               </button>
@@ -244,7 +244,7 @@ export function Topbar({
               >
                 <span className="flex items-center gap-2">
                   <Settings className="w-3.5 h-3.5 text-[var(--ink-muted)]" />
-                  <span>选项</span>
+                  <span>设置</span>
                 </span>
                 <span className="text-[11px] text-[var(--ink-muted)] font-mono">Ctrl+,</span>
               </button>
@@ -301,7 +301,7 @@ export function Topbar({
                 >
                   <span className="flex items-center gap-2">
                     <Download className="w-3.5 h-3.5" />
-                    <span>检查更新（Releases）</span>
+                    <span>检查更新</span>
                   </span>
                   <ExternalLink className="w-3 h-3 opacity-75" />
                 </button>
@@ -314,7 +314,7 @@ export function Topbar({
                 >
                   <span className="flex items-center gap-2">
                     <ExternalLink className="w-3.5 h-3.5 text-[var(--ink-muted)]" />
-                    <span>GitHub 开源仓库</span>
+                    <span>访问 GitHub 仓库</span>
                   </span>
                 </button>
 
@@ -326,7 +326,7 @@ export function Topbar({
                 >
                   <span className="flex items-center gap-2">
                     <Keyboard className="w-3.5 h-3.5 text-[var(--ink-muted)]" />
-                    <span>快捷键速查</span>
+                    <span>查看快捷键</span>
                   </span>
                 </button>
               </div>
@@ -359,8 +359,8 @@ export function Topbar({
         <button
           type="button"
           onClick={onNewFile}
-          title="新建文件 (Ctrl+N)"
-          aria-label="新建文件"
+          title="新建文档 (Ctrl+N)"
+          aria-label="新建文档"
           className="p-1.5 rounded-md text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
         >
           <FilePlus2 className="w-4 h-4" />
@@ -370,7 +370,7 @@ export function Topbar({
           type="button"
           onClick={onSave}
           disabled={isSaving}
-          title={isSaving ? '正在保存…' : '保存 (Ctrl+S)'}
+          title={isSaving ? '保存中…' : '保存文档 (Ctrl+S)'}
           aria-label="保存文档"
           className={`p-1.5 rounded-md transition-colors ${
             isDirty
@@ -384,7 +384,7 @@ export function Topbar({
         <button
           type="button"
           onClick={() => setExportModalOpen(true)}
-          title="导出为… (Ctrl+E)"
+          title="导出文档 (Ctrl+E)"
           aria-label="导出文档"
           className="p-1.5 rounded-md text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
         >
@@ -440,7 +440,7 @@ export function Topbar({
         <button
           type="button"
           onClick={toggleFocusMode}
-          title={focusMode ? '退出专注模式 (Esc)' : '专注模式 (Ctrl+Shift+J)'}
+          title={focusMode ? '退出专注模式 (Esc)' : '进入专注模式 (Ctrl+Shift+J)'}
           aria-label="切换专注模式"
           className="p-1.5 rounded-md text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
         >

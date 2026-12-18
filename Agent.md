@@ -80,6 +80,12 @@
    - 主题切换通过 `<meta name="color-scheme">` + CSS `:root:has(...)` + `light-dark()` 实现，禁止依赖 JS `.dark` 类做唯一色彩分支；
    - 自定义滚动条优先使用标准 `scrollbar-width` / `scrollbar-color`，`::-webkit-scrollbar` 仅放在 `@supports not (scrollbar-color: auto)` 回退块内。
 3. **右键菜单边界**：`EditorContainer` 仅在已启用插件确实提供了当前上下文操作项时才拦截 `onContextMenu`；否则放行系统原生右键菜单。
+4. **界面文案边界（Copywriting）**：所有前端 UI 文案与 Rust 返回给用户的错误提示必须遵守 [Design.md](Design.md) 第 9 节「界面文案边界」五项原则：
+   - **词汇统一**：同类对象用词统一，入口文案与二级页/弹窗 Title 保持一致；
+   - **语法正确**：统计文案用「数字 + 单位 + 动词/名词」，操作文案用「动词 + 名词」；
+   - **文案精炼**：语句简明书面，避免口语化；
+   - **通俗易懂**：报错必须说明原因，避免暴露研发术语或原始英文错误前缀；
+   - **语言友好**：不使用敬称「您」和性别歧义代词，默认状态避免「不要 / 不能 / 请勿」，避免过于绝对的表述。
 
 ---
 

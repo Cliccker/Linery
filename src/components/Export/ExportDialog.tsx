@@ -104,7 +104,7 @@ export function ExportDialog() {
         pandocPath: preferences.pandocPath.trim() || null,
       });
       setExportedPath(res.outputPath);
-      showToast(`已成功导出 ${fmtObj.label}`, 'success');
+      showToast(`已导出 ${fmtObj.label}`, 'success');
     } catch (err) {
       setErrorMsg(extractErrorMessage(err));
     } finally {
@@ -124,12 +124,12 @@ export function ExportDialog() {
       <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--border-hairline)]">
         <div>
           <h1 id="export-dialog-title" className="text-[15px] font-semibold text-[var(--ink-primary)]">
-            使用 Pandoc 导出文档
+            导出文档
           </h1>
           <p className="text-[12px] text-[var(--ink-secondary)] mt-0.5">
             {env?.available
               ? `${env.version ?? 'Pandoc'} 已就绪`
-              : '未检测到 Pandoc，请安装或在高级选项中指定路径'}
+              : '未检测到 Pandoc，请先安装，或在「设置 → Pandoc 导出」中指定路径'}
           </p>
         </div>
         <button
@@ -176,7 +176,7 @@ export function ExportDialog() {
               onChange={(e) => setToc(e.target.checked)}
               className="accent-[var(--accent)]"
             />
-            <span>自动生成目录（`--toc`）</span>
+            <span>生成目录</span>
           </label>
           <label className="flex items-center gap-2 cursor-pointer">
             <input
@@ -185,7 +185,7 @@ export function ExportDialog() {
               onChange={(e) => setNumberSections(e.target.checked)}
               className="accent-[var(--accent)]"
             />
-            <span>自动为章节标题编号（`--number-sections`）</span>
+            <span>章节自动编号</span>
           </label>
           {format === 'html' && (
             <label className="flex items-center gap-2 cursor-pointer">
@@ -195,7 +195,7 @@ export function ExportDialog() {
                 onChange={(e) => setEmbedPaperCss(e.target.checked)}
                 className="accent-[var(--accent)]"
               />
-              <span>内嵌「纸墨人文」阅读排版样式</span>
+              <span>内嵌纸墨阅读样式</span>
             </label>
           )}
         </div>
@@ -220,8 +220,8 @@ export function ExportDialog() {
               </div>
             ) : (
               <p className="text-[var(--amber)] leading-relaxed">
-                未在系统 PATH 中检测到 PDF 引擎（如 <code>typst</code> 或 <code>xelatex</code>）。
-                建议先导出为 <strong>HTML（内嵌纸墨样式）</strong> 后用浏览器打印为 PDF，或安装 Typst。
+                未检测到 PDF 排版引擎（如 <code>Typst</code> 或 <code>XeLaTeX</code>）。
+                建议先导出为 <strong>HTML</strong>，再通过浏览器打印为 PDF，或安装 Typst。
               </p>
             )}
           </div>
@@ -238,7 +238,7 @@ export function ExportDialog() {
             className="inline-flex items-center gap-1.5 text-[12px] text-[var(--ink-secondary)] hover:text-[var(--accent)] transition-colors"
           >
             <Settings2 className="w-3.5 h-3.5" />
-            <span>在「设置 → Pandoc 导出」中配置路径、模板与默认参数</span>
+            <span>前往「设置 → Pandoc 导出」配置路径与模板</span>
           </button>
         </div>
 
@@ -264,7 +264,7 @@ export function ExportDialog() {
                 className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[12px] hover:bg-[var(--bg-subtle)]"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                <span>打开文件</span>
+                <span>打开文档</span>
               </button>
               <button
                 type="button"
@@ -272,7 +272,7 @@ export function ExportDialog() {
                 className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[12px] hover:bg-[var(--bg-subtle)]"
               >
                 <FolderOpen className="w-3.5 h-3.5" />
-                <span>在文件夹中显示</span>
+                <span>打开所在文件夹</span>
               </button>
             </div>
           </div>
@@ -295,7 +295,7 @@ export function ExportDialog() {
           className="flex items-center gap-1.5 px-4 py-1.5 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white text-[13px] font-medium transition-colors"
         >
           <Download className="w-3.5 h-3.5" />
-          <span>{exporting ? '导出中…' : '选择位置并导出'}</span>
+          <span>{exporting ? '导出中…' : '导出文档'}</span>
         </button>
       </div>
     </dialog>
