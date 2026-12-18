@@ -49,6 +49,8 @@
   --font-sans: "Inter", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", "Noto Sans Mono CJK SC", Consolas, monospace;
   --font-editor: var(--font-serif);
+  --editor-line-height: 1.82;
+  --editor-page-width: 720px;
 
   /* Shadows */
   --shadow-popover: light-dark(
@@ -179,12 +181,12 @@ dialog.ln-dialog::backdrop {
 
 .ln-wysiwyg-host .milkdown .ProseMirror {
   padding: 48px 32px 35vh 32px !important;
-  max-width: 784px;
+  max-width: calc(var(--editor-page-width) + 64px);
   margin: 0 auto;
   min-height: 100%;
   outline: none !important;
   font-size: 16.5px;
-  line-height: 1.82;
+  line-height: var(--editor-line-height);
   color: var(--ink-primary);
 }
 
@@ -216,6 +218,7 @@ dialog.ln-dialog::backdrop {
 }
 
 .ln-wysiwyg-host .milkdown .ProseMirror p {
+  line-height: var(--editor-line-height);
   margin-bottom: 1.05em;
 }
 
@@ -246,7 +249,7 @@ dialog.ln-dialog::backdrop {
   color: var(--ink-primary);
   font-family: var(--font-mono);
   font-size: 14.5px;
-  line-height: 1.8;
+  line-height: var(--editor-line-height);
 }
 
 .ln-source-host .cm-editor.cm-focused {
@@ -261,7 +264,7 @@ dialog.ln-dialog::backdrop {
 }
 
 .ln-source-host .cm-content {
-  max-width: 720px;
+  max-width: var(--editor-page-width);
   margin: 0 auto;
   caret-color: var(--accent);
 }
@@ -278,6 +281,111 @@ dialog.ln-dialog::backdrop {
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* Brand-consistent native range slider (Modern Web Guidance) */
+input[type="range"].ln-range {
+  --slider-track-size: 4px;
+  --slider-thumb-size: 15px;
+  --slider-track-radius: 999px;
+  --slider-thumb-radius: 50%;
+  --slider-track-color: var(--border-strong);
+  --slider-fill-color: var(--accent);
+  --slider-thumb-color: var(--accent);
+  --slider-direction: to right;
+
+  --attr-min: attr(min type(<number>), 0);
+  --attr-max: attr(max type(<number>), 100);
+  --control-value: attr(value type(<number>), 50);
+  --slider-progress: calc(
+    progress(var(--control-value), var(--attr-min), var(--attr-max)) * 100%
+  );
+
+  appearance: none;
+  inline-size: 100%;
+  block-size: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"].ln-range:dir(rtl) {
+  --slider-direction: to left;
+}
+
+@supports not (opacity: progress(1, 0, 100)) {
+  input[type="range"].ln-range {
+    --slider-progress: calc(
+      (var(--control-value) - var(--attr-min)) /
+      (var(--attr-max) - var(--attr-min)) * 100%
+    );
+  }
+}
+
+input[type="range"].ln-range::-webkit-slider-runnable-track {
+  block-size: var(--slider-track-size);
+  border: 0;
+  border-radius: var(--slider-track-radius);
+  background: linear-gradient(
+    var(--slider-direction),
+    var(--slider-fill-color) var(--slider-progress),
+    var(--slider-track-color) var(--slider-progress)
+  );
+}
+
+input[type="range"].ln-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  margin-block-start: calc((var(--slider-track-size) - var(--slider-thumb-size)) / 2);
+  border: 2px solid var(--bg-elevated);
+  border-radius: var(--slider-thumb-radius);
+  background: var(--slider-thumb-color);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+
+input[type="range"].ln-range:hover::-webkit-slider-thumb {
+  background: var(--accent-hover);
+  transform: scale(1.08);
+}
+
+input[type="range"].ln-range::-moz-range-track {
+  block-size: var(--slider-track-size);
+  border: 0;
+  border-radius: var(--slider-track-radius);
+  background: var(--slider-track-color);
+}
+
+input[type="range"].ln-range::-moz-range-progress {
+  block-size: var(--slider-track-size);
+  border-radius: var(--slider-track-radius);
+  background: var(--slider-fill-color);
+}
+
+input[type="range"].ln-range::-moz-range-thumb {
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  border: 2px solid var(--bg-elevated);
+  border-radius: var(--slider-thumb-radius);
+  background: var(--slider-thumb-color);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  transition: transform 120ms ease, background-color 120ms ease;
+}
+
+input[type="range"].ln-range:hover::-moz-range-thumb {
+  background: var(--accent-hover);
+  transform: scale(1.08);
+}
+
+input[type="range"].ln-range:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
 }
 
 @media (prefers-reduced-motion: reduce) {

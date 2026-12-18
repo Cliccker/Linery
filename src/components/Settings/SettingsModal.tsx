@@ -6,6 +6,7 @@ import {
   Moon,
   Palette,
   Puzzle,
+  SlidersHorizontal,
   Sun,
   X,
 } from 'lucide-react';
@@ -52,6 +53,7 @@ export function SettingsModal() {
   const setFontPreset = useAppStore((s) => s.setFontPreset);
   const setPreferences = useAppStore((s) => s.setPreferences);
   const setPluginEnabled = useAppStore((s) => s.setPluginEnabled);
+  const startTypographyAdjust = useAppStore((s) => s.startTypographyAdjust);
   const showToast = useAppStore((s) => s.showToast);
 
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -211,6 +213,28 @@ export function SettingsModal() {
                       }`}
                     >
                       现代无衬线
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-4 pt-1">
+                  <div>
+                    <div className="text-[var(--ink-primary)]">行距与页宽</div>
+                    <div className="text-[11.5px] text-[var(--ink-secondary)]">
+                      设置时自动隐藏弹窗，在当前编辑文档上拖动滑块实时预览
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-[11.5px] text-[var(--ink-secondary)] tabular-nums px-2 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-hairline)]">
+                      {preferences.editorLineHeight.toFixed(2)} · {preferences.editorPageWidth}px
+                    </span>
+                    <button
+                      type="button"
+                      onClick={startTypographyAdjust}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[12px] font-medium bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      <span>实时调节</span>
                     </button>
                   </div>
                 </div>

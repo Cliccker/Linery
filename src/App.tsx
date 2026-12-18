@@ -1,7 +1,11 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, type CSSProperties } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { confirm, open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
-import { useAppStore } from './stores/useAppStore';
+import {
+  clampEditorLineHeight,
+  clampEditorPageWidth,
+  useAppStore,
+} from './stores/useAppStore';
 import { api, extractErrorMessage, isConflictError } from './lib/tauri';
 import { APP_NAME } from './lib/appInfo';
 import { Topbar } from './components/Topbar';
@@ -21,6 +25,7 @@ export default function App() {
   const isDirty = useAppStore((s) => s.isDirty);
   const fontPreset = useAppStore((s) => s.fontPreset);
   const preferences = useAppStore((s) => s.preferences);
+  const typographyDraft = useAppStore((s) => s.typographyDraft);
   const enabledPlugins = useAppStore((s) => s.enabledPlugins);
   const externalConflict = useAppStore((s) => s.externalConflict);
   const toast = useAppStore((s) => s.toast);
@@ -42,6 +47,7 @@ export default function App() {
   const setExportModalOpen = useAppStore((s) => s.setExportModalOpen);
   const openSettingsModal = useAppStore((s) => s.openSettingsModal);
   const setQuickSwitcherOpen = useAppStore((s) => s.setQuickSwitcherOpen);
+  const cancelTypographyAdjust = useAppStore((s) => s.cancelTypographyAdjust);
   const showToast = useAppStore((s) => s.showToast);
 
   const activePlugins = getEnabledPlugins(enabledPlugins);
@@ -272,6 +278,18 @@ export default function App() {
           const parsed = Number(settings['pref.autoSaveDelayMs']);
           if (parsed >= 300) prefPatch.autoSaveDelayMs = parsed;
         }
+        if (settings['pref.editorLineHeight']) {
+          const parsed = Number(settings['pref.editorLineHeight']);
+          if (Number.isFinite(parsed)) {
+            prefPatch.editorLineHeight = clampEditorLineHeight(parsed);
+          }
+        }
+        if (settings['pref.editorPageWidth']) {
+          const parsed = Number(settings['pref.editorPageWidth']);
+          if (Number.isFinite(parsed)) {
+            prefPatch.editorPageWidth = clampEditorPageWidth(parsed);
+          }
+        }
         if (settings['pref.pandocPath'] !== undefined) prefPatch.pandocPath = settings['pref.pandocPath'];
         if (settings['pref.pandocDefaultFormat']) prefPatch.pandocDefaultFormat = settings['pref.pandocDefaultFormat'];
         if (settings['pref.pandocDefaultToc'] !== undefined) prefPatch.pandocDefaultToc = settings['pref.pandocDefaultToc'] === 'true';
@@ -431,13 +449,18 @@ export default function App() {
       } else if (mod && e.shiftKey && e.key.toLowerCase() === 'j') {
         e.preventDefault();
         toggleFocusMode();
-      } else if (e.key === 'Escape' && useAppStore.getState().focusMode) {
-        setFocusMode(false);
+      } else if (e.key === 'Escape') {
+        if (useAppStore.getState().typographyAdjusting) {
+          cancelTypographyAdjust();
+        } else if (useAppStore.getState().focusMode) {
+          setFocusMode(false);
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    cancelTypographyAdjust,
     handleNewDraft,
     handleOpenSingleFile,
     handleOpenWorkspace,
@@ -457,9 +480,18 @@ export default function App() {
     document.title = `${isDirty ? '● ' : ''}${currentFileName} — ${APP_NAME}`;
   }, [currentFileName, isDirty]);
 
+  const activeLineHeight = typographyDraft?.lineHeight ?? preferences.editorLineHeight;
+  const activePageWidth = typographyDraft?.pageWidth ?? preferences.editorPageWidth;
+
   return (
     <div
       data-font={fontPreset}
+      style={
+        {
+          '--editor-line-height': activeLineHeight,
+          '--editor-page-width': `${activePageWidth}px`,
+        } as CSSProperties
+      }
       className="h-screen w-screen flex flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--ink-primary)]"
     >
       <Topbar

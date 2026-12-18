@@ -13,6 +13,44 @@ import type {
 } from '../types';
 import { WELCOME_MARKDOWN } from '../lib/markdown';
 
+export const DEFAULT_EDITOR_LINE_HEIGHT = 1.82;
+export const DEFAULT_EDITOR_PAGE_WIDTH = 720;
+
+export const EDITOR_LINE_HEIGHT_RANGE = {
+  min: 1.3,
+  max: 2.4,
+  step: 0.02,
+} as const;
+
+export const EDITOR_PAGE_WIDTH_RANGE = {
+  min: 520,
+  max: 1120,
+  step: 10,
+} as const;
+
+export function clampEditorLineHeight(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_EDITOR_LINE_HEIGHT;
+  const clamped = Math.min(
+    EDITOR_LINE_HEIGHT_RANGE.max,
+    Math.max(EDITOR_LINE_HEIGHT_RANGE.min, value)
+  );
+  return Math.round(clamped * 100) / 100;
+}
+
+export function clampEditorPageWidth(value: number): number {
+  if (!Number.isFinite(value)) return DEFAULT_EDITOR_PAGE_WIDTH;
+  const clamped = Math.min(
+    EDITOR_PAGE_WIDTH_RANGE.max,
+    Math.max(EDITOR_PAGE_WIDTH_RANGE.min, value)
+  );
+  return Math.round(clamped);
+}
+
+export interface TypographyDraft {
+  lineHeight: number;
+  pageWidth: number;
+}
+
 export interface ToastMessage {
   id: number;
   kind: 'info' | 'success' | 'error';
@@ -50,6 +88,8 @@ interface AppStore {
   settingsModalOpen: boolean;
   settingsTab: SettingsTab;
   quickSwitcherOpen: boolean;
+  typographyAdjusting: boolean;
+  typographyDraft: TypographyDraft | null;
 
   // Unified App Preferences & Plugins
   preferences: AppPreferences;
@@ -93,6 +133,11 @@ interface AppStore {
   setSettingsModalOpen: (open: boolean) => void;
   setSettingsTab: (tab: SettingsTab) => void;
   setQuickSwitcherOpen: (open: boolean) => void;
+  startTypographyAdjust: () => void;
+  updateTypographyDraft: (patch: Partial<TypographyDraft>) => void;
+  resetTypographyDraft: () => void;
+  commitTypographyAdjust: () => TypographyDraft | null;
+  cancelTypographyAdjust: () => void;
 
   setPreferences: (patch: Partial<AppPreferences>) => void;
   setPluginEnabled: (pluginId: string, enabled: boolean) => void;
@@ -157,7 +202,7 @@ export function applyThemeToDocument(theme: ThemePreference) {
 
 let toastTimer: number | null = null;
 
-export const useAppStore = create<AppStore>((set) => ({
+export const useAppStore = create<AppStore>((set, get) => ({
   workspace: null,
   currentFilePath: null,
   currentFileName: '未命名草稿.md',
@@ -180,11 +225,15 @@ export const useAppStore = create<AppStore>((set) => ({
   settingsModalOpen: false,
   settingsTab: 'general',
   quickSwitcherOpen: false,
+  typographyAdjusting: false,
+  typographyDraft: null,
 
   preferences: {
     defaultMode: 'wysiwyg',
     autoSaveEnabled: true,
     autoSaveDelayMs: 1200,
+    editorLineHeight: DEFAULT_EDITOR_LINE_HEIGHT,
+    editorPageWidth: DEFAULT_EDITOR_PAGE_WIDTH,
     pandocPath: '',
     pandocDefaultFormat: 'docx',
     pandocDefaultToc: false,
@@ -266,10 +315,74 @@ export const useAppStore = create<AppStore>((set) => ({
     set((s) => ({
       settingsModalOpen: true,
       settingsTab: tab ?? s.settingsTab,
+      typographyAdjusting: false,
+      typographyDraft: null,
     })),
   setSettingsModalOpen: (settingsModalOpen) => set({ settingsModalOpen }),
   setSettingsTab: (settingsTab) => set({ settingsTab }),
   setQuickSwitcherOpen: (quickSwitcherOpen) => set({ quickSwitcherOpen }),
+  startTypographyAdjust: () =>
+    set((s) => ({
+      settingsModalOpen: false,
+      typographyAdjusting: true,
+      typographyDraft: {
+        lineHeight: s.preferences.editorLineHeight,
+        pageWidth: s.preferences.editorPageWidth,
+      },
+    })),
+  updateTypographyDraft: (patch) =>
+    set((s) => {
+      if (!s.typographyDraft) return s;
+      return {
+        typographyDraft: {
+          lineHeight:
+            patch.lineHeight !== undefined
+              ? clampEditorLineHeight(patch.lineHeight)
+              : s.typographyDraft.lineHeight,
+          pageWidth:
+            patch.pageWidth !== undefined
+              ? clampEditorPageWidth(patch.pageWidth)
+              : s.typographyDraft.pageWidth,
+        },
+      };
+    }),
+  resetTypographyDraft: () =>
+    set((s) =>
+      s.typographyAdjusting
+        ? {
+            typographyDraft: {
+              lineHeight: DEFAULT_EDITOR_LINE_HEIGHT,
+              pageWidth: DEFAULT_EDITOR_PAGE_WIDTH,
+            },
+          }
+        : s
+    ),
+  commitTypographyAdjust: () => {
+    const draft = get().typographyDraft;
+    if (!draft) {
+      set({ typographyAdjusting: false, typographyDraft: null });
+      return null;
+    }
+    const committed: TypographyDraft = {
+      lineHeight: clampEditorLineHeight(draft.lineHeight),
+      pageWidth: clampEditorPageWidth(draft.pageWidth),
+    };
+    set((s) => ({
+      preferences: {
+        ...s.preferences,
+        editorLineHeight: committed.lineHeight,
+        editorPageWidth: committed.pageWidth,
+      },
+      typographyAdjusting: false,
+      typographyDraft: null,
+    }));
+    return committed;
+  },
+  cancelTypographyAdjust: () =>
+    set({
+      typographyAdjusting: false,
+      typographyDraft: null,
+    }),
 
   setPreferences: (patch) =>
     set((s) => ({

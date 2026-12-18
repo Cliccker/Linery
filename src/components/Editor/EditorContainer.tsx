@@ -5,6 +5,7 @@ import type { EditorContextMenuItem } from '../../plugins/types';
 import { WysiwygEditor, type EditorHandle } from './WysiwygEditor';
 import { SourceEditor } from './SourceEditor';
 import { EditorContextMenu } from './EditorContextMenu';
+import { TypographyAdjustOverlay } from './TypographyAdjustOverlay';
 
 export type { EditorHandle };
 
@@ -78,6 +79,8 @@ export const EditorContainer = forwardRef<EditorHandle>(function EditorContainer
           onChange={(next) => updateMarkdown(next, true)}
         />
       )}
+
+      <TypographyAdjustOverlay />
 
       {contextMenu && (
         <EditorContextMenu

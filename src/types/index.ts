@@ -132,6 +132,8 @@ export interface AppPreferences {
   defaultMode: EditorMode;
   autoSaveEnabled: boolean;
   autoSaveDelayMs: number;
+  editorLineHeight: number;
+  editorPageWidth: number;
   pandocPath: string;
   pandocDefaultFormat: string;
   pandocDefaultToc: boolean;
