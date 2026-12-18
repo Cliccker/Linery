@@ -73,7 +73,7 @@ export function flattenFiles(nodes: FileTreeNode[]): FileTreeNode[] {
 
 export const WELCOME_MARKDOWN = `# FullHouse
 
-欢迎使用 **FullHouse**——一款克制、优雅、本地优先的 Markdown 编辑器。
+欢迎使用 **FullHouse**——轻盈的创意写作工具。
 
 > 好的写作工具应当退居文字之后，只在需要时伸出援手。
 

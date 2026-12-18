@@ -21,8 +21,8 @@ use crate::flomo::mcp_client::{
     DEFAULT_FLOMO_MCP_URL,
 };
 use crate::flomo::sync::{
-    reconcile_deleted_memos, sync_flomo_incremental, test_mcp_connection, FlomoReconcileSummary,
-    FlomoSyncSummary,
+    create_flomo_memo, reconcile_deleted_memos, sync_flomo_incremental, test_mcp_connection,
+    update_flomo_memo, FlomoReconcileSummary, FlomoSyncSummary, FlomoUpdateResult,
 };
 use crate::pandoc::{detect_pandoc_env, export_with_pandoc, PandocEnvInfo, PandocExportRequest, PandocExportResult};
 use crate::workspace::{
@@ -505,6 +505,56 @@ async fn cmd_flomo_reconcile_deleted(
     reconcile_deleted_memos(&mut local_db, &ep, tok).await
 }
 
+#[tauri::command]
+async fn cmd_flomo_create_memo(
+    state: State<'_, AppState>,
+    content: String,
+) -> AppResult<FlomoMemo> {
+    let ep = {
+        let db = state
+            .db
+            .lock()
+            .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+        db.get_setting("flomo_mcp_endpoint")?
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_FLOMO_MCP_URL.to_string())
+    };
+    let tok = resolve_valid_token(&state).await?;
+    let db_path = state.assets_dir.parent().unwrap().join("fullhouse.db");
+    let mut local_db = FlomoDb::open(&db_path)?;
+    create_flomo_memo(&mut local_db, &ep, tok, &content).await
+}
+
+#[tauri::command]
+async fn cmd_flomo_update_memo(
+    state: State<'_, AppState>,
+    id: String,
+    content: String,
+    sync_to_cloud: Option<bool>,
+) -> AppResult<FlomoUpdateResult> {
+    let ep = {
+        let db = state
+            .db
+            .lock()
+            .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+        db.get_setting("flomo_mcp_endpoint")?
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_FLOMO_MCP_URL.to_string())
+    };
+    let tok = resolve_valid_token(&state).await?;
+    let db_path = state.assets_dir.parent().unwrap().join("fullhouse.db");
+    let mut local_db = FlomoDb::open(&db_path)?;
+    update_flomo_memo(
+        &mut local_db,
+        &ep,
+        tok,
+        &id,
+        &content,
+        sync_to_cloud.unwrap_or(true),
+    )
+    .await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tracing_subscriber::fmt()
@@ -566,6 +616,8 @@ pub fn run() {
             cmd_flomo_sync_incremental,
             cmd_flomo_delete_local_memo,
             cmd_flomo_reconcile_deleted,
+            cmd_flomo_create_memo,
+            cmd_flomo_update_memo,
         ])
         .run(tauri::generate_context!())
         .expect("error while running FullHouse Tauri application");

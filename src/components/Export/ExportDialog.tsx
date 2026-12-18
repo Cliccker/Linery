@@ -4,11 +4,10 @@ import { openPath, revealItemInDir } from '@tauri-apps/plugin-opener';
 import {
   AlertCircle,
   CheckCircle2,
-  ChevronDown,
-  ChevronRight,
   Download,
   ExternalLink,
   FolderOpen,
+  Settings2,
   X,
 } from 'lucide-react';
 import { useAppStore } from '../../stores/useAppStore';
@@ -27,6 +26,8 @@ const FORMAT_OPTIONS = [
 export function ExportDialog() {
   const open = useAppStore((s) => s.exportModalOpen);
   const setOpen = useAppStore((s) => s.setExportModalOpen);
+  const openSettingsModal = useAppStore((s) => s.openSettingsModal);
+  const preferences = useAppStore((s) => s.preferences);
   const markdown = useAppStore((s) => s.markdown);
   const currentFilePath = useAppStore((s) => s.currentFilePath);
   const currentFileName = useAppStore((s) => s.currentFileName);
@@ -34,15 +35,11 @@ export function ExportDialog() {
 
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [env, setEnv] = useState<PandocEnvInfo | null>(null);
-  const [format, setFormat] = useState<string>('docx');
-  const [toc, setToc] = useState(false);
-  const [numberSections, setNumberSections] = useState(false);
-  const [embedPaperCss, setEmbedPaperCss] = useState(true);
-  const [pdfEngine, setPdfEngine] = useState<string>('');
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const [pandocPath, setPandocPath] = useState('');
-  const [referenceDoc, setReferenceDoc] = useState('');
-  const [extraArgs, setExtraArgs] = useState('');
+  const [format, setFormat] = useState<string>(preferences.pandocDefaultFormat);
+  const [toc, setToc] = useState(preferences.pandocDefaultToc);
+  const [numberSections, setNumberSections] = useState(preferences.pandocDefaultNumberSections);
+  const [embedPaperCss, setEmbedPaperCss] = useState(preferences.pandocDefaultEmbedPaperCss);
+  const [pdfEngine, setPdfEngine] = useState<string>(preferences.pandocDefaultPdfEngine);
 
   const [exporting, setExporting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -54,12 +51,18 @@ export function ExportDialog() {
     if (open && !dialog.open) {
       setErrorMsg(null);
       setExportedPath(null);
+      // Sync defaults from unified Settings each time dialog opens
+      setFormat(preferences.pandocDefaultFormat);
+      setToc(preferences.pandocDefaultToc);
+      setNumberSections(preferences.pandocDefaultNumberSections);
+      setEmbedPaperCss(preferences.pandocDefaultEmbedPaperCss);
+      setPdfEngine(preferences.pandocDefaultPdfEngine);
       dialog.showModal();
       api
-        .detectPandoc(pandocPath || null)
+        .detectPandoc(preferences.pandocPath || null)
         .then((info) => {
           setEnv(info);
-          if (info.pdfEngines.length > 0 && !pdfEngine) {
+          if (!preferences.pandocDefaultPdfEngine && info.pdfEngines.length > 0) {
             setPdfEngine(info.pdfEngines[0]);
           }
         })
@@ -67,7 +70,7 @@ export function ExportDialog() {
     } else if (!open && dialog.open) {
       dialog.close();
     }
-  }, [open, pandocPath, pdfEngine]);
+  }, [open, preferences]);
 
   const handleExport = async () => {
     const fmtObj = FORMAT_OPTIONS.find((f) => f.id === format) ?? FORMAT_OPTIONS[0];
@@ -96,9 +99,9 @@ export function ExportDialog() {
         numberSections,
         embedPaperCss,
         pdfEngine: format === 'pdf' ? pdfEngine || null : null,
-        referenceDoc: referenceDoc.trim() || null,
-        extraArgs: extraArgs.trim() || null,
-        pandocPath: pandocPath.trim() || null,
+        referenceDoc: preferences.pandocDefaultReferenceDoc.trim() || null,
+        extraArgs: preferences.pandocDefaultExtraArgs.trim() || null,
+        pandocPath: preferences.pandocPath.trim() || null,
       });
       setExportedPath(res.outputPath);
       showToast(`已成功导出 ${fmtObj.label}`, 'success');
@@ -224,50 +227,19 @@ export function ExportDialog() {
           </div>
         )}
 
-        {/* Advanced */}
-        <div>
+        {/* Link to unified Settings for Pandoc path / reference-doc / extra CLI args */}
+        <div className="flex items-center justify-between pt-1">
           <button
             type="button"
-            onClick={() => setShowAdvanced((v) => !v)}
-            className="flex items-center gap-1 text-[12px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+            onClick={() => {
+              setOpen(false);
+              openSettingsModal('export');
+            }}
+            className="inline-flex items-center gap-1.5 text-[12px] text-[var(--ink-secondary)] hover:text-[var(--accent)] transition-colors"
           >
-            {showAdvanced ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-            <span>高级 Pandoc 选项</span>
+            <Settings2 className="w-3.5 h-3.5" />
+            <span>在「设置 → Pandoc 导出」中配置路径、模板与默认参数</span>
           </button>
-
-          {showAdvanced && (
-            <div className="mt-2.5 flex flex-col gap-2.5 p-3 rounded-lg bg-[var(--bg-sidebar)] border border-[var(--border-hairline)]">
-              <label className="flex flex-col gap-1 text-[12px]">
-                <span className="text-[var(--ink-secondary)]">自定义 Pandoc 可执行路径（留空则使用 PATH）</span>
-                <input
-                  value={pandocPath}
-                  onChange={(e) => setPandocPath(e.target.value)}
-                  placeholder="pandoc"
-                  className="px-2.5 py-1.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[12.5px]"
-                />
-              </label>
-              {format === 'docx' && (
-                <label className="flex flex-col gap-1 text-[12px]">
-                  <span className="text-[var(--ink-secondary)]">Word 样式模板（--reference-doc）</span>
-                  <input
-                    value={referenceDoc}
-                    onChange={(e) => setReferenceDoc(e.target.value)}
-                    placeholder="可选：本地 .docx 模板路径"
-                    className="px-2.5 py-1.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[12.5px]"
-                  />
-                </label>
-              )}
-              <label className="flex flex-col gap-1 text-[12px]">
-                <span className="text-[var(--ink-secondary)]">额外 CLI 参数</span>
-                <input
-                  value={extraArgs}
-                  onChange={(e) => setExtraArgs(e.target.value)}
-                  placeholder="例如 --shift-heading-level-by=-1"
-                  className="px-2.5 py-1.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[12.5px]"
-                />
-              </label>
-            </div>
-          )}
         </div>
 
         {/* Status Feedback */}

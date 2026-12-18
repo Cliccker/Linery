@@ -6,6 +6,7 @@ import type {
   FlomoStats,
   FlomoSyncSummary,
   FlomoTagCount,
+  FlomoUpdateResult,
   ImportSummary,
   McpConnectionTestResult,
   PandocEnvInfo,
@@ -109,4 +110,12 @@ export const api = {
     invoke<boolean>('cmd_flomo_delete_local_memo', { id }),
   flomoReconcileDeleted: () =>
     invoke<{ checked: number; removed: number }>('cmd_flomo_reconcile_deleted'),
+  flomoCreateMemo: (content: string) =>
+    invoke<FlomoMemo>('cmd_flomo_create_memo', { content }),
+  flomoUpdateMemo: (id: string, content: string, syncToCloud = true) =>
+    invoke<FlomoUpdateResult>('cmd_flomo_update_memo', {
+      id,
+      content,
+      syncToCloud,
+    }),
 };

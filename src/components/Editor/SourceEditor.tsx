@@ -105,6 +105,13 @@ export const SourceEditor = forwardRef<EditorHandle, SourceEditorProps>(
       focus: () => {
         viewRef.current?.focus();
       },
+      getSelectedText: () => {
+        const view = viewRef.current;
+        if (!view) return '';
+        const { from, to } = view.state.selection.main;
+        if (from === to) return '';
+        return view.state.sliceDoc(from, to);
+      },
     }));
 
     return <div ref={hostRef} className="fh-source-host h-full w-full overflow-hidden" />;

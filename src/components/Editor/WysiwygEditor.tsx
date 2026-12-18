@@ -9,6 +9,7 @@ export interface EditorHandle {
   insertMarkdown: (md: string) => void;
   scrollToHeading: (text: string, line?: number) => void;
   focus: () => void;
+  getSelectedText: () => string;
 }
 
 interface WysiwygEditorProps {
@@ -161,6 +162,11 @@ export const WysiwygEditor = forwardRef<EditorHandle, WysiwygEditorProps>(
       focus: () => {
         const pm = containerRef.current?.querySelector<HTMLElement>('.ProseMirror');
         pm?.focus();
+      },
+      getSelectedText: () => {
+        const sel = window.getSelection();
+        if (!sel || sel.isCollapsed) return '';
+        return sel.toString();
       },
     }));
 

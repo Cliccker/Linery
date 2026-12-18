@@ -122,6 +122,28 @@ export interface FlomoSyncSummary {
   usedTool: string;
 }
 
+export interface FlomoUpdateResult {
+  memo: FlomoMemo;
+  syncedToCloud: boolean;
+  note: string | null;
+}
+
+export interface AppPreferences {
+  defaultMode: EditorMode;
+  autoSaveEnabled: boolean;
+  autoSaveDelayMs: number;
+  pandocPath: string;
+  pandocDefaultFormat: string;
+  pandocDefaultToc: boolean;
+  pandocDefaultNumberSections: boolean;
+  pandocDefaultEmbedPaperCss: boolean;
+  pandocDefaultPdfEngine: string;
+  pandocDefaultReferenceDoc: string;
+  pandocDefaultExtraArgs: string;
+}
+
+export type SettingsTab = 'general' | 'export' | 'plugins' | 'shortcuts';
+
 export interface OutlineItem {
   id: string;
   level: number;

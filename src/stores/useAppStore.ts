@@ -1,11 +1,13 @@
 import { create } from 'zustand';
 import type {
+  AppPreferences,
   EditorMode,
   FlomoMcpConfig,
   FlomoMemo,
   FlomoStats,
   FlomoTagCount,
   FontPreset,
+  SettingsTab,
   ThemePreference,
   WorkspaceSnapshot,
 } from '../types';
@@ -45,10 +47,15 @@ interface AppStore {
   theme: ThemePreference;
   fontPreset: FontPreset;
   exportModalOpen: boolean;
-  flomoSettingsOpen: boolean;
+  settingsModalOpen: boolean;
+  settingsTab: SettingsTab;
   quickSwitcherOpen: boolean;
 
-  // Flomo
+  // Unified App Preferences & Plugins
+  preferences: AppPreferences;
+  enabledPlugins: Record<string, boolean>;
+
+  // Flomo Plugin State
   flomoMemos: FlomoMemo[];
   flomoTags: FlomoTagCount[];
   flomoStats: FlomoStats | null;
@@ -57,6 +64,8 @@ interface AppStore {
   flomoSelectedTag: string | null;
   flomoSyncing: boolean;
   flomoImporting: boolean;
+  flomoComposerOpen: boolean;
+  flomoComposerDraft: string;
 
   // Toast
   toast: ToastMessage | null;
@@ -80,8 +89,14 @@ interface AppStore {
   setTheme: (theme: ThemePreference) => void;
   setFontPreset: (preset: FontPreset) => void;
   setExportModalOpen: (open: boolean) => void;
-  setFlomoSettingsOpen: (open: boolean) => void;
+  openSettingsModal: (tab?: SettingsTab) => void;
+  setSettingsModalOpen: (open: boolean) => void;
+  setSettingsTab: (tab: SettingsTab) => void;
   setQuickSwitcherOpen: (open: boolean) => void;
+
+  setPreferences: (patch: Partial<AppPreferences>) => void;
+  setPluginEnabled: (pluginId: string, enabled: boolean) => void;
+  hydratePlugins: (map: Record<string, boolean>) => void;
 
   setFlomoMemos: (memos: FlomoMemo[]) => void;
   setFlomoTags: (tags: FlomoTagCount[]) => void;
@@ -91,6 +106,9 @@ interface AppStore {
   setFlomoSelectedTag: (tag: string | null) => void;
   setFlomoSyncing: (v: boolean) => void;
   setFlomoImporting: (v: boolean) => void;
+  openFlomoComposer: (initialText?: string) => void;
+  setFlomoComposerOpen: (open: boolean) => void;
+  setFlomoComposerDraft: (text: string) => void;
 
   showToast: (text: string, kind?: 'info' | 'success' | 'error') => void;
   clearToast: () => void;
@@ -154,8 +172,26 @@ export const useAppStore = create<AppStore>((set) => ({
   theme: getInitialTheme(),
   fontPreset: getInitialFont(),
   exportModalOpen: false,
-  flomoSettingsOpen: false,
+  settingsModalOpen: false,
+  settingsTab: 'general',
   quickSwitcherOpen: false,
+
+  preferences: {
+    defaultMode: 'wysiwyg',
+    autoSaveEnabled: true,
+    autoSaveDelayMs: 1200,
+    pandocPath: '',
+    pandocDefaultFormat: 'docx',
+    pandocDefaultToc: false,
+    pandocDefaultNumberSections: false,
+    pandocDefaultEmbedPaperCss: true,
+    pandocDefaultPdfEngine: '',
+    pandocDefaultReferenceDoc: '',
+    pandocDefaultExtraArgs: '',
+  },
+  enabledPlugins: {
+    flomo: false,
+  },
 
   flomoMemos: [],
   flomoTags: [],
@@ -165,6 +201,8 @@ export const useAppStore = create<AppStore>((set) => ({
   flomoSelectedTag: null,
   flomoSyncing: false,
   flomoImporting: false,
+  flomoComposerOpen: false,
+  flomoComposerDraft: '',
 
   toast: null,
 
@@ -219,8 +257,31 @@ export const useAppStore = create<AppStore>((set) => ({
     set({ fontPreset });
   },
   setExportModalOpen: (exportModalOpen) => set({ exportModalOpen }),
-  setFlomoSettingsOpen: (flomoSettingsOpen) => set({ flomoSettingsOpen }),
+  openSettingsModal: (tab) =>
+    set((s) => ({
+      settingsModalOpen: true,
+      settingsTab: tab ?? s.settingsTab,
+    })),
+  setSettingsModalOpen: (settingsModalOpen) => set({ settingsModalOpen }),
+  setSettingsTab: (settingsTab) => set({ settingsTab }),
   setQuickSwitcherOpen: (quickSwitcherOpen) => set({ quickSwitcherOpen }),
+
+  setPreferences: (patch) =>
+    set((s) => ({
+      preferences: { ...s.preferences, ...patch },
+    })),
+  setPluginEnabled: (pluginId, enabled) =>
+    set((s) => ({
+      enabledPlugins: { ...s.enabledPlugins, [pluginId]: enabled },
+      // Automatically close flomo sidebar & composer if disabled
+      ...(pluginId === 'flomo' && !enabled
+        ? { rightSidebarOpen: false, flomoComposerOpen: false }
+        : {}),
+    })),
+  hydratePlugins: (map) =>
+    set((s) => ({
+      enabledPlugins: { ...s.enabledPlugins, ...map },
+    })),
 
   setFlomoMemos: (flomoMemos) => set({ flomoMemos }),
   setFlomoTags: (flomoTags) => set({ flomoTags }),
@@ -230,6 +291,10 @@ export const useAppStore = create<AppStore>((set) => ({
   setFlomoSelectedTag: (flomoSelectedTag) => set({ flomoSelectedTag }),
   setFlomoSyncing: (flomoSyncing) => set({ flomoSyncing }),
   setFlomoImporting: (flomoImporting) => set({ flomoImporting }),
+  openFlomoComposer: (initialText = '') =>
+    set({ flomoComposerOpen: true, flomoComposerDraft: initialText }),
+  setFlomoComposerOpen: (flomoComposerOpen) => set({ flomoComposerOpen }),
+  setFlomoComposerDraft: (flomoComposerDraft) => set({ flomoComposerDraft }),
 
   showToast: (text, kind = 'info') => {
     if (toastTimer) window.clearTimeout(toastTimer);

@@ -4,7 +4,7 @@
 
 # FullHouse
 
-**一款克制、优雅、高效的本地优先 Markdown 编辑器**
+**轻盈的创意写作工具**
 
 基于 **Rust + Tauri v2 + React + TypeScript** 构建，融合「纸墨人文（Paper & Ink）」设计体系、双模 Markdown 编辑、Pandoc 多格式导出与 flomo 卡片笔记检索同步。
 
@@ -21,22 +21,26 @@
 
 ## 核心特性
 
-- **纸墨人文（Paper & Ink）克制美学**
-  - 完整规范见 [Design.md](Design.md)。内置日间「宣纸素墨」与夜间「夜读松烟」双主题（默认跟随系统并支持手动切换）、人文衬线 / 现代无衬线字体切换，以及一键专注写作模式（`Ctrl/Cmd + Shift + J`）。
+- **纸墨人文（Paper & Ink）克制美学与零跳动工具栏**
+  - 完整规范与设计边界见 [Design.md](Design.md)（工程与编程边界见 [Agent.md](Agent.md)）。
+  - 内置日间「宣纸素墨」与夜间「夜读松烟」双主题、人文衬线 / 现代无衬线字体切换及一键专注模式（`Ctrl/Cmd + Shift + J`）。
+  - 三段式桌面工具栏：左侧「文件 / 关于」下拉菜单（含检查更新 Releases 入口）、居中文档名与未保存状态点、右侧快捷操作与「实时渲染 / 源码」切换。
 - **双模无缝 Markdown 编辑器**
   - **实时渲染模式**：基于 [Milkdown v7](https://milkdown.dev/)（ProseMirror + Remark），提供 Typora 风格的所见即所得块级编辑、`/` 斜杠插入菜单、选中浮动格式条、GFM 表格、任务列表、代码块语法高亮、LaTeX 公式、本地相对图片实时渲染以及中文 IME 组合态防护。
   - **纯源码模式**：基于 [CodeMirror 6](https://codemirror.net/)，纸墨语法弱化高亮 + 内置查找替换（`Ctrl/Cmd + F`）。
   - 按 `Ctrl/Cmd + /` 在两种模式间瞬时切换，保持相同 `68ch` 居中阅读列宽与零格式漂移。
 - **本地文件夹工作区与防冲突保存**
   - 直接打开任意本地目录作为工作区（不锁定数据格式），支持顶栏与子文件夹一键新建 `.md` 文档、文档树管理、实时标题大纲跳转、`Ctrl/Cmd + P` 快速文件切换。
-  - 已打开的本地文件支持 **1.2 秒防抖自动保存** 与原子文件写入防丢稿；内置**外部更改检测与乐观锁冲突保护**——本地无未保存改动时自动同步外部修改，存在冲突时暂停自动保存并提供「重新加载外部版本 / 保留并覆盖 / 另存为副本」三选一处理。
+  - 已打开的本地文件支持防抖自动保存与原子文件写入防丢稿；内置**外部更改检测与乐观锁冲突保护**——本地无未保存改动时自动同步外部修改，存在冲突时暂停自动保存并提供「重新加载外部版本 / 保留并覆盖 / 另存为副本」三选一处理。
+- **统一设置中心（文件 → 选项 / `Ctrl/Cmd + ,`）**
+  - 集中管理外观主题、阅读字体、默认编辑模式、自动保存策略、Pandoc 路径/默认模板与扩展插件，告别零散配置弹窗。
 - **Pandoc 多格式导出**
   - 自动探测本机 `pandoc` 与 PDF 引擎（`typst` / `xelatex` / `lualatex` / `weasyprint` / `wkhtmltopdf`）。
-  - 支持导出 **Word (`.docx`)**、**内嵌纸墨阅读样式的独立 HTML (`.html`)**、**PDF (`.pdf`)**、**EPUB (`.epub`)**、**LaTeX (`.tex`)** 与 **RTF (`.rtf`)**，自动处理文档相对图片资源路径。
-- **flomo 卡片笔记深度接入**
-  - **本地全文数据库**：解析 flomo 导出的 `.zip` / `.html` 文件及 `file/` 附件，构建本地 **SQLite + FTS5（trigram 分词）** 数据库，毫秒级中英文检索与层级标签筛选。
-  - **Remote MCP 增量同步**：内置 Rust **MCP Streamable HTTP** 客户端对接 `https://flomoapp.com/mcp`，同时支持 **OAuth 2.1 + PKCE（含 Refresh Token 自动刷新与系统原生凭据库安全存储）** 与 **Bearer Token** 连接，支持基于水位线与内容指纹去重的增量更新，以及云端已删笔记核对清理。
-  - **写作联动**：右侧「flomo 灵感卡片」侧栏（`Ctrl/Cmd + Shift + F`）支持一键将历史闪念以引用块或纯 Markdown 插入当前文章光标处。
+  - 支持导出 **Word (`.docx`)**、**内嵌纸墨阅读样式的独立 HTML (`.html`)**、**PDF (`.pdf`)**、**EPUB (`.epub`)**、**LaTeX (`.tex`)** 与 **RTF (`.rtf`)**，默认继承设置中心配置并自动处理文档相对图片资源路径。
+- **插件化架构与 flomo 卡片笔记插件**
+  - 核心编辑器保持纯粹极简，第三方集成通过插件体系按需启停；可在 **「文件 → 选项 → 插件」** 中开启 **flomo 卡片笔记** 插件。
+  - **本地全文检索与同步**：解析 flomo 导出的 `.zip` / `.html` 文件及附件，构建本地 **SQLite + FTS5（trigram）** 全文索引；内置 Rust **MCP Streamable HTTP** 客户端对接 `https://flomoapp.com/mcp`（支持 OAuth 2.1 + PKCE 自动刷新与 Bearer Token），支持增量同步与云端已删笔记核对清理。
+  - **双向写作闭环**：支持在编辑器中**选中文本右键 → 发送到 flomo** 直接写入云端；支持在右侧栏对**单条卡片就地编辑**，输入 `#标签` 时自动实时高亮渲染并联想补全本地已有标签，同时支持一键引用/插入历史卡片到正文光标处。
 
 ---
 
@@ -44,24 +48,28 @@
 
 ```text
 FullHouse/
-├── Design.md                 # 纸墨人文设计规范（色彩、排版、布局、交互）
+├── Agent.md                  # 编程边界、架构约束与验证门禁
+├── Design.md                 # 纸墨人文设计规范与设计边界
 ├── src/                      # React 19 + TypeScript + Tailwind v4 前端
 │   ├── components/
-│   │   ├── Editor/           # Milkdown 实时渲染 + CodeMirror 6 源码双模编辑器
+│   │   ├── Editor/           # Milkdown 实时渲染 + CodeMirror 6 源码 + 右键菜单
 │   │   ├── Sidebar/          # 本地工作区文档树与大纲导航
 │   │   ├── Export/           # Pandoc 多格式导出弹窗
-│   │   └── Flomo/            # flomo 灵感卡片侧栏与 MCP 设置弹窗
+│   │   └── Settings/         # 统一设置中心（外观/导出/插件/快捷键）
+│   ├── plugins/
+│   │   ├── registry.ts       # 可插拔插件注册表与启停管理
+│   │   └── flomo/            # flomo 插件（侧栏/速记弹窗/#标签实时编辑器/设置）
 │   ├── stores/               # Zustand 应用状态管理
 │   └── styles/               # Paper & Ink CSS Tokens & 主题覆写
 └── src-tauri/                # Rust + Tauri v2 桌面核心
     └── src/
-        ├── workspace.rs      # 工作区扫描、原子写入、文件系统监听
+        ├── workspace.rs      # 工作区扫描、原子写入、乐观锁防冲突、文件监听
         ├── pandoc.rs         # Pandoc 环境探测与多格式导出执行器
         └── flomo/
             ├── db.rs         # SQLite + FTS5 trigram 全文索引与跨源去重
             ├── importer.rs   # flomo ZIP / HTML 解析与附件持久化
             ├── mcp_client.rs # MCP Streamable HTTP 客户端 + OAuth 2.1 PKCE
-            └── sync.rs       # 增量拉取同步与云端已删笔记核对清理
+            └── sync.rs       # 增量拉取、云端写入/编辑与已删笔记核对清理
 ```
 
 ---
@@ -70,14 +78,16 @@ FullHouse/
 
 | 快捷键（Windows / macOS） | 功能 |
 |---|---|
+| `Ctrl/Cmd + ,` | 打开选项（设置中心） |
 | `Ctrl/Cmd + /` | 切换「实时渲染模式」与「纯源码模式」 |
 | `Ctrl/Cmd + S` | 保存当前文档 |
+| `Ctrl/Cmd + Shift + S` | 另存为新文件 |
 | `Ctrl/Cmd + N` | 新建空白文档 |
 | `Ctrl/Cmd + O` | 打开单个 Markdown 文件 |
 | `Ctrl/Cmd + Shift + O` | 打开本地文件夹工作区 |
 | `Ctrl/Cmd + P` | 快速切换工作区文件 |
 | `Ctrl/Cmd + \` | 折叠 / 展开左侧栏（文档树 / 大纲） |
-| `Ctrl/Cmd + Shift + F` | 折叠 / 展开右侧栏（flomo 灵感卡片） |
+| `Ctrl/Cmd + Shift + F` | 折叠 / 展开 flomo 侧栏（启用插件时） |
 | `Ctrl/Cmd + E` | 打开 Pandoc 导出弹窗 |
 | `Ctrl/Cmd + Shift + J` | 切换专注写作模式（`Esc` 退出） |
 

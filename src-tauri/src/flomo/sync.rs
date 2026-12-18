@@ -62,6 +62,30 @@ fn select_batch_get_tool<'a>(tools: &'a [McpToolInfo]) -> Option<&'a McpToolInfo
         .find(|t| t.name.contains("memo") && t.name.contains("get"))
 }
 
+fn select_create_tool<'a>(tools: &'a [McpToolInfo]) -> Option<&'a McpToolInfo> {
+    let preferred = ["memo_create", "create_memo", "add_memo", "write_memo"];
+    for name in preferred {
+        if let Some(t) = tools.iter().find(|t| t.name == name) {
+            return Some(t);
+        }
+    }
+    tools
+        .iter()
+        .find(|t| t.name.contains("memo") && (t.name.contains("create") || t.name.contains("add")))
+}
+
+fn select_update_tool<'a>(tools: &'a [McpToolInfo]) -> Option<&'a McpToolInfo> {
+    let preferred = ["memo_update", "update_memo", "edit_memo"];
+    for name in preferred {
+        if let Some(t) = tools.iter().find(|t| t.name == name) {
+            return Some(t);
+        }
+    }
+    tools
+        .iter()
+        .find(|t| t.name.contains("memo") && (t.name.contains("update") || t.name.contains("edit")))
+}
+
 fn schema_has_prop(tool: &McpToolInfo, prop: &str) -> bool {
     tool.input_schema
         .as_ref()
@@ -566,6 +590,203 @@ pub async fn reconcile_deleted_memos(
     })
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlomoUpdateResult {
+    pub memo: crate::flomo::db::FlomoMemo,
+    pub synced_to_cloud: bool,
+    pub note: Option<String>,
+}
+
+fn find_slug_in_value(val: &Value) -> Option<String> {
+    match val {
+        Value::Object(map) => {
+            for k in ["slug", "memo_id", "id"] {
+                if let Some(s) = map.get(k).and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+                    return Some(s.trim().to_string());
+                }
+            }
+            for k in ["memo", "data", "result"] {
+                if let Some(child) = map.get(k) {
+                    if let Some(found) = find_slug_in_value(child) {
+                        return Some(found);
+                    }
+                }
+            }
+            None
+        }
+        Value::Array(arr) => arr.iter().find_map(find_slug_in_value),
+        _ => None,
+    }
+}
+
+fn plain_to_html(text: &str) -> String {
+    text.split("\n\n")
+        .map(|para| {
+            let escaped = para
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;")
+                .replace('\n', "<br/>");
+            format!("<p>{}</p>", escaped)
+        })
+        .collect::<Vec<_>>()
+        .join("")
+}
+
+/// Create a new memo in flomo cloud via MCP `memo_create` and immediately persist it locally.
+pub async fn create_flomo_memo(
+    db: &mut FlomoDb,
+    endpoint: &str,
+    token: Option<String>,
+    raw_content: &str,
+) -> AppResult<crate::flomo::db::FlomoMemo> {
+    let content = raw_content.trim();
+    if content.is_empty() {
+        return Err(AppError::InvalidInput("卡片内容不能为空".to_string()));
+    }
+
+    let mut client = McpStreamableClient::new(endpoint, token)?;
+    client.initialize().await?;
+    let tools = client.list_tools().await?;
+    let create_tool = select_create_tool(&tools).ok_or_else(|| {
+        AppError::McpProtocol("flomo MCP 服务端未暴露 memo_create 工具，无法写入云端".to_string())
+    })?;
+
+    let tags = extract_tags(content);
+    let mut args = serde_json::Map::new();
+    args.insert("content".to_string(), json!(content));
+    if !tags.is_empty() && schema_has_prop(create_tool, "tags") {
+        let is_array = create_tool
+            .input_schema
+            .as_ref()
+            .and_then(|s| s.pointer("/properties/tags/type"))
+            .and_then(|v| v.as_str())
+            .map(|t| t == "array")
+            .unwrap_or(true);
+        if is_array {
+            args.insert("tags".to_string(), json!(tags));
+        } else {
+            args.insert("tags".to_string(), json!(tags.join(",")));
+        }
+    }
+
+    let result = client.call_tool(&create_tool.name, Value::Object(args)).await?;
+    let payloads = extract_json_payloads_from_tool_result(&result);
+    let cloud_slug = payloads.iter().find_map(find_slug_in_value);
+
+    let now_str = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let content_html = plain_to_html(content);
+    let input = FlomoMemoInput {
+        flomo_slug: cloud_slug.clone(),
+        content_html,
+        content_md: content.to_string(),
+        content_plain: content.to_string(),
+        created_at: now_str.clone(),
+        updated_at: now_str,
+        source: "mcp_sync".to_string(),
+        tags,
+        attachments: vec![],
+    };
+
+    db.upsert_memo(&input)?;
+
+    let expected_id = cloud_slug.unwrap_or_else(|| {
+        let hash = crate::flomo::db::compute_content_hash(&input.created_at, &input.content_plain);
+        format!("zip_{}", &hash[..24])
+    });
+
+    db.get_memo_by_id(&expected_id)?.ok_or_else(|| {
+        AppError::Internal("写入 flomo 后未能读取本地缓存记录".to_string())
+    })
+}
+
+/// Update a single memo locally and (when it has a `flomo_slug` and `sync_to_cloud` is true) in flomo cloud.
+pub async fn update_flomo_memo(
+    db: &mut FlomoDb,
+    endpoint: &str,
+    token: Option<String>,
+    id: &str,
+    raw_content: &str,
+    sync_to_cloud: bool,
+) -> AppResult<FlomoUpdateResult> {
+    let content = raw_content.trim();
+    if content.is_empty() {
+        return Err(AppError::InvalidInput("卡片内容不能为空".to_string()));
+    }
+
+    let existing = db
+        .get_memo_by_id(id)?
+        .ok_or_else(|| AppError::InvalidInput("未找到要编辑的卡片".to_string()))?;
+
+    let tags = extract_tags(content);
+    let mut synced_to_cloud = false;
+    let mut note: Option<String> = None;
+
+    if sync_to_cloud {
+        if let Some(slug) = &existing.flomo_slug {
+            if token.is_some() {
+                let mut client = McpStreamableClient::new(endpoint, token)?;
+                client.initialize().await?;
+                let tools = client.list_tools().await?;
+                if let Some(update_tool) = select_update_tool(&tools) {
+                    let mut args = serde_json::Map::new();
+                    let id_key = if schema_has_prop(update_tool, "memo_id") {
+                        "memo_id"
+                    } else if schema_has_prop(update_tool, "slug") {
+                        "slug"
+                    } else if schema_has_prop(update_tool, "id") {
+                        "id"
+                    } else {
+                        "memo_id"
+                    };
+                    args.insert(id_key.to_string(), json!(slug));
+                    args.insert("content".to_string(), json!(content));
+                    if schema_has_prop(update_tool, "tags") {
+                        let is_array = update_tool
+                            .input_schema
+                            .as_ref()
+                            .and_then(|s| s.pointer("/properties/tags/type"))
+                            .and_then(|v| v.as_str())
+                            .map(|t| t == "array")
+                            .unwrap_or(true);
+                        if is_array {
+                            args.insert("tags".to_string(), json!(tags));
+                        } else {
+                            args.insert("tags".to_string(), json!(tags.join(",")));
+                        }
+                    }
+                    client.call_tool(&update_tool.name, Value::Object(args)).await?;
+                    synced_to_cloud = true;
+                } else {
+                    note = Some("MCP 服务端未暴露 memo_update 工具，仅更新了本地卡片".to_string());
+                }
+            } else {
+                note = Some("尚未配置 flomo MCP 凭证，仅更新了本地卡片".to_string());
+            }
+        } else {
+            note = Some("该卡片来自历史导入且暂无云端 ID，已仅更新本地记录".to_string());
+        }
+    }
+
+    let now_str = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let content_html = plain_to_html(content);
+    let updated_memo = db.update_memo_content(
+        id,
+        &content_html,
+        content,
+        content,
+        &tags,
+        &now_str,
+    )?;
+
+    Ok(FlomoUpdateResult {
+        memo: updated_memo,
+        synced_to_cloud,
+        note,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -649,6 +870,29 @@ mod tests {
                                                         "ids": { "type": "array" }
                                                     }
                                                 }
+                                            },
+                                            {
+                                                "name": "memo_create",
+                                                "description": "Create memo",
+                                                "inputSchema": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "content": { "type": "string" },
+                                                        "tags": { "type": "array" }
+                                                    }
+                                                }
+                                            },
+                                            {
+                                                "name": "memo_update",
+                                                "description": "Update memo",
+                                                "inputSchema": {
+                                                    "type": "object",
+                                                    "properties": {
+                                                        "memo_id": { "type": "string" },
+                                                        "content": { "type": "string" },
+                                                        "tags": { "type": "array" }
+                                                    }
+                                                }
                                             }
                                         ]
                                     }
@@ -684,6 +928,32 @@ mod tests {
                                             "deleted_at": "2026-12-18 09:00:00"
                                         }
                                     ]
+                                })
+                            } else if tool_name == "memo_create" {
+                                let content = req
+                                    .pointer("/params/arguments/content")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("");
+                                json!({
+                                    "memo": {
+                                        "slug": "slug_created_999",
+                                        "content": content
+                                    }
+                                })
+                            } else if tool_name == "memo_update" {
+                                let memo_id = req
+                                    .pointer("/params/arguments/memo_id")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("");
+                                let content = req
+                                    .pointer("/params/arguments/content")
+                                    .and_then(|v| v.as_str())
+                                    .unwrap_or("");
+                                json!({
+                                    "memo": {
+                                        "slug": memo_id,
+                                        "content": content
+                                    }
                                 })
                             } else {
                                 json!({
@@ -742,7 +1012,7 @@ mod tests {
             .await
             .unwrap();
         assert!(test_res.connected);
-        assert_eq!(test_res.tools.len(), 2);
+        assert_eq!(test_res.tools.len(), 4);
 
         let sync = sync_flomo_incremental(
             &mut db,
@@ -760,5 +1030,33 @@ mod tests {
         assert_eq!(full.len(), 1);
         assert_eq!(full[0].flomo_slug.as_deref(), Some("slug_002"));
         assert!(db.get_sync_state("last_synced_at").unwrap().is_some());
+
+        // Test memo_create -> persisted locally with cloud slug & tags
+        let created = create_flomo_memo(
+            &mut db,
+            &endpoint,
+            Some("test-secret-token".to_string()),
+            "写作中的新灵感 #灵感/写作",
+        )
+        .await
+        .unwrap();
+        assert_eq!(created.flomo_slug.as_deref(), Some("slug_created_999"));
+        assert_eq!(created.tags, vec!["灵感/写作"]);
+
+        // Test memo_update -> updates cloud and refreshes local tags & FTS5
+        let updated = update_flomo_memo(
+            &mut db,
+            &endpoint,
+            Some("test-secret-token".to_string()),
+            &created.id,
+            "润色后的灵感正文 #产品/架构 #思考",
+            true,
+        )
+        .await
+        .unwrap();
+        assert!(updated.synced_to_cloud);
+        assert_eq!(updated.memo.tags, vec!["产品/架构", "思考"]);
+        let found_after = db.query_memos(Some("润色后的灵感正文"), None, 10, 0).unwrap();
+        assert_eq!(found_after.len(), 1);
     }
 }

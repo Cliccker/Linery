@@ -329,6 +329,88 @@ impl FlomoDb {
         Ok(slugs)
     }
 
+    pub fn get_memo_by_id(&self, id: &str) -> AppResult<Option<FlomoMemo>> {
+        let row = self
+            .conn
+            .query_row(
+                r#"
+                SELECT id, flomo_slug, content_html, content_md, content_plain,
+                       created_at, updated_at, source, attachments_json
+                FROM flomo_memos
+                WHERE id = ?1 AND is_deleted = 0
+                "#,
+                params![id],
+                |r| {
+                    let attachments_raw: String = r.get(8)?;
+                    let attachments: Vec<FlomoAttachment> =
+                        serde_json::from_str(&attachments_raw).unwrap_or_default();
+                    Ok(FlomoMemo {
+                        id: r.get(0)?,
+                        flomo_slug: r.get(1)?,
+                        content_html: r.get(2)?,
+                        content_md: r.get(3)?,
+                        content_plain: r.get(4)?,
+                        created_at: r.get(5)?,
+                        updated_at: r.get(6)?,
+                        source: r.get(7)?,
+                        tags: Vec::new(),
+                        attachments,
+                    })
+                },
+            )
+            .optional()?;
+        match row {
+            Some(mut memo) => {
+                memo.tags = self.get_tags_for_memo(&memo.id)?;
+                Ok(Some(memo))
+            }
+            None => Ok(None),
+        }
+    }
+
+    pub fn update_memo_content(
+        &mut self,
+        id: &str,
+        content_html: &str,
+        content_md: &str,
+        content_plain: &str,
+        tags: &[String],
+        updated_at: &str,
+    ) -> AppResult<FlomoMemo> {
+        let existing = self.get_memo_by_id(id)?.ok_or_else(|| {
+            crate::error::AppError::InvalidInput(format!("未找到 ID 为 {} 的 flomo 卡片", id))
+        })?;
+        let content_hash = compute_content_hash(&existing.created_at, content_plain);
+        let tags_joined = tags.join(" ");
+
+        let tx = self.conn.unchecked_transaction()?;
+        self.conn.execute(
+            r#"
+            UPDATE flomo_memos
+            SET content_hash = ?1,
+                content_html = ?2,
+                content_md = ?3,
+                content_plain = ?4,
+                updated_at = ?5
+            WHERE id = ?6
+            "#,
+            params![
+                content_hash,
+                content_html,
+                content_md,
+                content_plain,
+                updated_at,
+                id
+            ],
+        )?;
+        self.replace_tags_and_fts(id, tags, content_plain, &tags_joined)?;
+        tx.commit()?;
+
+        self.get_memo_by_id(id)?.ok_or_else(|| {
+            crate::error::AppError::Internal("更新后读取卡片失败".to_string())
+        })
+    }
+
     fn replace_tags_and_fts(
         &self,
         memo_id: &str,

@@ -6,11 +6,11 @@ import { api, extractErrorMessage, isConflictError } from './lib/tauri';
 import { Topbar } from './components/Topbar';
 import { LeftSidebar } from './components/Sidebar/LeftSidebar';
 import { EditorContainer, type EditorHandle } from './components/Editor/EditorContainer';
-import { FlomoSidebar } from './components/Flomo/FlomoSidebar';
-import { FlomoSettingsModal } from './components/Flomo/FlomoSettingsModal';
 import { ExportDialog } from './components/Export/ExportDialog';
+import { SettingsModal } from './components/Settings/SettingsModal';
 import { QuickSwitcher } from './components/QuickSwitcher';
 import { StatusBar } from './components/StatusBar';
+import { BUILTIN_PLUGINS, getEnabledPlugins } from './plugins/registry';
 
 export default function App() {
   const workspace = useAppStore((s) => s.workspace);
@@ -19,6 +19,8 @@ export default function App() {
   const markdown = useAppStore((s) => s.markdown);
   const isDirty = useAppStore((s) => s.isDirty);
   const fontPreset = useAppStore((s) => s.fontPreset);
+  const preferences = useAppStore((s) => s.preferences);
+  const enabledPlugins = useAppStore((s) => s.enabledPlugins);
   const externalConflict = useAppStore((s) => s.externalConflict);
   const toast = useAppStore((s) => s.toast);
 
@@ -28,14 +30,20 @@ export default function App() {
   const setSaving = useAppStore((s) => s.setSaving);
   const setLastKnownModifiedMs = useAppStore((s) => s.setLastKnownModifiedMs);
   const setExternalConflict = useAppStore((s) => s.setExternalConflict);
+  const setMode = useAppStore((s) => s.setMode);
+  const setPreferences = useAppStore((s) => s.setPreferences);
+  const hydratePlugins = useAppStore((s) => s.hydratePlugins);
   const toggleMode = useAppStore((s) => s.toggleMode);
   const toggleLeftSidebar = useAppStore((s) => s.toggleLeftSidebar);
   const toggleRightSidebar = useAppStore((s) => s.toggleRightSidebar);
   const toggleFocusMode = useAppStore((s) => s.toggleFocusMode);
   const setFocusMode = useAppStore((s) => s.setFocusMode);
   const setExportModalOpen = useAppStore((s) => s.setExportModalOpen);
+  const openSettingsModal = useAppStore((s) => s.openSettingsModal);
   const setQuickSwitcherOpen = useAppStore((s) => s.setQuickSwitcherOpen);
   const showToast = useAppStore((s) => s.showToast);
+
+  const activePlugins = getEnabledPlugins(enabledPlugins);
 
   const editorRef = useRef<EditorHandle | null>(null);
 
@@ -241,16 +249,68 @@ export default function App() {
     [currentFilePath, loadDocument, refreshWorkspace, showToast, workspace]
   );
 
-  // Restore last workspace on startup
+  // Hydrate unified settings, plugin enabled states, and last workspace on startup
   useEffect(() => {
     api
       .getSettings()
-      .then((settings) => {
+      .then(async (settings) => {
         if (settings.last_workspace) {
           refreshWorkspace(settings.last_workspace);
         }
+
+        // Hydrate unified app preferences
+        const prefPatch: Partial<typeof preferences> = {};
+        if (settings['pref.defaultMode'] === 'source' || settings['pref.defaultMode'] === 'wysiwyg') {
+          prefPatch.defaultMode = settings['pref.defaultMode'];
+          setMode(settings['pref.defaultMode']);
+        }
+        if (settings['pref.autoSaveEnabled'] !== undefined) {
+          prefPatch.autoSaveEnabled = settings['pref.autoSaveEnabled'] !== 'false';
+        }
+        if (settings['pref.autoSaveDelayMs']) {
+          const parsed = Number(settings['pref.autoSaveDelayMs']);
+          if (parsed >= 300) prefPatch.autoSaveDelayMs = parsed;
+        }
+        if (settings['pref.pandocPath'] !== undefined) prefPatch.pandocPath = settings['pref.pandocPath'];
+        if (settings['pref.pandocDefaultFormat']) prefPatch.pandocDefaultFormat = settings['pref.pandocDefaultFormat'];
+        if (settings['pref.pandocDefaultToc'] !== undefined) prefPatch.pandocDefaultToc = settings['pref.pandocDefaultToc'] === 'true';
+        if (settings['pref.pandocDefaultNumberSections'] !== undefined)
+          prefPatch.pandocDefaultNumberSections = settings['pref.pandocDefaultNumberSections'] === 'true';
+        if (settings['pref.pandocDefaultEmbedPaperCss'] !== undefined)
+          prefPatch.pandocDefaultEmbedPaperCss = settings['pref.pandocDefaultEmbedPaperCss'] !== 'false';
+        if (settings['pref.pandocDefaultPdfEngine'] !== undefined)
+          prefPatch.pandocDefaultPdfEngine = settings['pref.pandocDefaultPdfEngine'];
+        if (settings['pref.pandocDefaultReferenceDoc'] !== undefined)
+          prefPatch.pandocDefaultReferenceDoc = settings['pref.pandocDefaultReferenceDoc'];
+        if (settings['pref.pandocDefaultExtraArgs'] !== undefined)
+          prefPatch.pandocDefaultExtraArgs = settings['pref.pandocDefaultExtraArgs'];
+        if (Object.keys(prefPatch).length > 0) {
+          setPreferences(prefPatch);
+        }
+
+        // Hydrate plugin enabled states (with smooth migration for existing flomo users)
+        const pluginMap: Record<string, boolean> = {};
+        for (const p of BUILTIN_PLUGINS) {
+          const key = `plugin.${p.id}.enabled`;
+          if (settings[key] !== undefined) {
+            pluginMap[p.id] = settings[key] === 'true';
+          } else if (p.id === 'flomo') {
+            try {
+              const [st, cfg] = await Promise.all([api.flomoGetStats(), api.flomoGetMcpConfig()]);
+              const hasExistingFlomo = st.totalMemos > 0 || cfg.hasToken;
+              pluginMap.flomo = hasExistingFlomo;
+              api.setSetting(key, String(hasExistingFlomo)).catch(() => {});
+            } catch {
+              pluginMap.flomo = p.defaultEnabled;
+            }
+          } else {
+            pluginMap[p.id] = p.defaultEnabled;
+          }
+        }
+        hydratePlugins(pluginMap);
       })
       .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshWorkspace]);
 
   // Listen for external workspace filesystem events & window focus
@@ -277,14 +337,22 @@ export default function App() {
     };
   }, [checkExternalChange, refreshWorkspace]);
 
-  // Debounced auto-save for opened local files (paused while resolving an external conflict)
+  // Debounced auto-save for opened local files (respects Settings & pauses during external conflicts)
   useEffect(() => {
-    if (!isDirty || !currentFilePath || externalConflict) return;
+    if (!preferences.autoSaveEnabled || !isDirty || !currentFilePath || externalConflict) return;
     const timer = window.setTimeout(() => {
       handleSave();
-    }, 1200);
+    }, preferences.autoSaveDelayMs);
     return () => window.clearTimeout(timer);
-  }, [isDirty, markdown, currentFilePath, externalConflict, handleSave]);
+  }, [
+    preferences.autoSaveEnabled,
+    preferences.autoSaveDelayMs,
+    isDirty,
+    markdown,
+    currentFilePath,
+    externalConflict,
+    handleSave,
+  ]);
 
   // Progressive fallback for <dialog closedby="any">
   useEffect(() => {
@@ -324,10 +392,16 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.key === '/') {
+      if (mod && e.key === ',') {
+        e.preventDefault();
+        openSettingsModal();
+      } else if (mod && e.key === '/') {
         e.preventDefault();
         toggleMode();
-      } else if (mod && e.key.toLowerCase() === 's') {
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        handleSave({ saveAs: true });
+      } else if (mod && !e.shiftKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
         handleSave();
       } else if (mod && e.key.toLowerCase() === 'n') {
@@ -346,8 +420,10 @@ export default function App() {
         e.preventDefault();
         toggleLeftSidebar();
       } else if (mod && e.shiftKey && e.key.toLowerCase() === 'f') {
-        e.preventDefault();
-        toggleRightSidebar();
+        if (useAppStore.getState().enabledPlugins.flomo) {
+          e.preventDefault();
+          toggleRightSidebar();
+        }
       } else if (mod && e.key.toLowerCase() === 'e') {
         e.preventDefault();
         setExportModalOpen(true);
@@ -365,6 +441,7 @@ export default function App() {
     handleOpenSingleFile,
     handleOpenWorkspace,
     handleSave,
+    openSettingsModal,
     setExportModalOpen,
     setFocusMode,
     setQuickSwitcherOpen,
@@ -385,9 +462,11 @@ export default function App() {
       className="h-screen w-screen flex flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--ink-primary)]"
     >
       <Topbar
-        onOpenWorkspace={handleOpenWorkspace}
         onNewFile={handleNewDraft}
+        onOpenFile={handleOpenSingleFile}
+        onOpenWorkspace={handleOpenWorkspace}
         onSave={() => handleSave()}
+        onSaveAs={() => handleSave({ saveAs: true })}
       />
 
       {externalConflict && (
@@ -451,17 +530,29 @@ export default function App() {
 
         <EditorContainer ref={editorRef} />
 
-        <FlomoSidebar
-          onInsertMarkdown={(md) => editorRef.current?.insertMarkdown(md)}
-        />
+        {activePlugins.map((plugin) => {
+          const RightSidebar = plugin.RightSidebar;
+          return RightSidebar ? (
+            <RightSidebar
+              key={plugin.id}
+              onInsertMarkdown={(md) => editorRef.current?.insertMarkdown(md)}
+            />
+          ) : null;
+        })}
       </div>
 
       <StatusBar />
 
-      {/* Modals */}
+      {/* Core Modals */}
       <ExportDialog />
-      <FlomoSettingsModal />
+      <SettingsModal />
       <QuickSwitcher onSelectFile={handleSelectFile} />
+
+      {/* Enabled Plugin Modals */}
+      {activePlugins.map((plugin) => {
+        const OverlayModals = plugin.OverlayModals;
+        return OverlayModals ? <OverlayModals key={plugin.id} /> : null;
+      })}
 
       {/* Subtle Toast */}
       {toast && (
