@@ -184,7 +184,7 @@ pub fn export_with_pandoc(req: &PandocExportRequest) -> AppResult<PandocExportRe
     }
 
     // Write current markdown buffer to a temporary input file so unsaved changes are exported too
-    let temp_dir = std::env::temp_dir().join(format!("fullhouse-pandoc-{}", Uuid::new_v4()));
+    let temp_dir = std::env::temp_dir().join(format!("linery-pandoc-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&temp_dir)?;
     let input_md = temp_dir.join("input.md");
     std::fs::write(&input_md, req.content.as_bytes())?;
@@ -319,7 +319,7 @@ mod tests {
             return;
         }
         let dir = tempdir().unwrap();
-        let md = "# FullHouse 测试文档\n\n这是一段**中文**与 *English* 混排正文。\n\n> 引用一段话。\n\n- 任务 1\n- 任务 2\n";
+        let md = "# Linery 测试文档\n\n这是一段**中文**与 *English* 混排正文。\n\n> 引用一段话。\n\n- 任务 1\n- 任务 2\n";
 
         let html_out = dir.path().join("out.html");
         let res_html = export_with_pandoc(&PandocExportRequest {
@@ -338,7 +338,7 @@ mod tests {
         .unwrap();
         assert!(Path::new(&res_html.output_path).exists());
         let html_text = std::fs::read_to_string(&html_out).unwrap();
-        assert!(html_text.contains("FullHouse 测试文档"));
+        assert!(html_text.contains("Linery 测试文档"));
         assert!(html_text.contains("#FAF8F4"));
 
         let docx_out = dir.path().join("out.docx");

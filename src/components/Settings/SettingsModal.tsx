@@ -95,7 +95,7 @@ export function SettingsModal() {
       {...({ closedby: 'any' } as Record<string, string>)}
       aria-labelledby="settings-modal-title"
       onClose={() => setOpen(false)}
-      className="fh-dialog !max-w-[min(740px,94vw)] !h-[min(560px,86vh)]"
+      className="ln-dialog !max-w-[min(740px,94vw)] !h-[min(560px,86vh)]"
     >
       {/* Top Header */}
       <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--border-hairline)] shrink-0">
@@ -142,7 +142,7 @@ export function SettingsModal() {
           })}
         </nav>
 
-        <div className="fh-scroll flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-5 text-[13px]">
+        <div className="ln-scroll flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-5 text-[13px]">
           {tab === 'general' && (
             <>
               <section className="flex flex-col gap-2.5">

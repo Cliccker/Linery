@@ -15,7 +15,8 @@ use url::Url;
 use crate::error::{AppError, AppResult};
 
 pub const DEFAULT_FLOMO_MCP_URL: &str = "https://flomoapp.com/mcp";
-const KEYRING_SERVICE: &str = "com.fullhouse.writer";
+const KEYRING_SERVICE: &str = "com.linery.writer";
+const LEGACY_KEYRING_SERVICE: &str = "com.fullhouse.writer";
 const KEYRING_ACCOUNT_TOKEN: &str = "flomo_mcp_token";
 const KEYRING_ACCOUNT_REFRESH_TOKEN: &str = "flomo_mcp_refresh_token";
 
@@ -65,12 +66,19 @@ pub fn save_secret_secure(account: &str, secret: &str) -> Result<(), String> {
 }
 
 pub fn load_secret_secure(account: &str) -> Option<String> {
-    let entry = keyring::Entry::new(KEYRING_SERVICE, account).ok()?;
-    entry
-        .get_password()
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
+    for service in [KEYRING_SERVICE, LEGACY_KEYRING_SERVICE] {
+        if let Ok(entry) = keyring::Entry::new(service, account) {
+            if let Some(secret) = entry
+                .get_password()
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+            {
+                return Some(secret);
+            }
+        }
+    }
+    None
 }
 
 /// Store access token in OS keyring if available.
@@ -102,7 +110,7 @@ impl McpStreamableClient {
     pub fn new(endpoint: impl Into<String>, bearer_token: Option<String>) -> AppResult<Self> {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(45))
-            .user_agent("FullHouse-Writer/0.1.0")
+            .user_agent(concat!("Linery-Writer/", env!("CARGO_PKG_VERSION")))
             .build()?;
         Ok(Self {
             http,
@@ -122,8 +130,8 @@ impl McpStreamableClient {
                 "tools": {}
             },
             "clientInfo": {
-                "name": "FullHouse",
-                "version": "0.1.0"
+                "name": "Linery",
+                "version": env!("CARGO_PKG_VERSION")
             }
         });
 
@@ -379,7 +387,7 @@ pub async fn run_oauth_pkce_flow(
         let reg_resp: Value = http
             .post(reg_url)
             .json(&json!({
-                "client_name": "FullHouse Writer",
+                "client_name": "Linery Writer",
                 "redirect_uris": [redirect_uri],
                 "grant_types": ["authorization_code", "refresh_token"],
                 "response_types": ["code"],
@@ -441,7 +449,7 @@ pub async fn run_oauth_pkce_flow(
 
     let query_map: HashMap<String, String> = callback_url.query_pairs().into_owned().collect();
 
-    let html_done = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n<html><body style='font-family:sans-serif;background:#FAF8F4;color:#23211E;display:flex;align-items:center;justify-content:center;height:100vh'><div><h2>授权成功</h2><p>可以关闭此页面，返回 FullHouse 继续使用。</p></div></body></html>";
+    let html_done = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n<html><body style='font-family:sans-serif;background:#FAF8F4;color:#23211E;display:flex;align-items:center;justify-content:center;height:100vh'><div><h2>授权成功</h2><p>可以关闭此页面，返回 Linery 继续使用。</p></div></body></html>";
     let _ = stream.write_all(html_done.as_bytes()).await;
 
     if let Some(err) = query_map.get("error") {

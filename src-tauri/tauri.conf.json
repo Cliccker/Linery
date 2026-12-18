@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "FullHouse",
-  "version": "0.2.1",
-  "identifier": "com.fullhouse.writer",
+  "productName": "Linery",
+  "version": "0.3.0",
+  "identifier": "com.linery.writer",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "FullHouse",
+        "title": "Linery",
         "width": 1320,
         "height": 860,
         "minWidth": 820,

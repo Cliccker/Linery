@@ -297,7 +297,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
 
         {/* Tag Pills */}
         {tags.length > 0 && (
-          <div className="mt-2 flex flex-wrap gap-1 max-h-[62px] overflow-y-auto fh-scroll">
+          <div className="mt-2 flex flex-wrap gap-1 max-h-[62px] overflow-y-auto ln-scroll">
             {selectedTag && (
               <button
                 type="button"
@@ -330,7 +330,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
       </div>
 
       {/* Memo Stream */}
-      <div className="fh-scroll flex-1 overflow-y-auto px-3 py-2.5 flex flex-col gap-2.5">
+      <div className="ln-scroll flex-1 overflow-y-auto px-3 py-2.5 flex flex-col gap-2.5">
         {memos.length > 0 ? (
           memos.map((memo) => {
             const isEditing = editingMemoId === memo.id;

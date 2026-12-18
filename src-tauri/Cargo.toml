@@ -1,12 +1,12 @@
 [package]
-name = "fullhouse"
-version = "0.2.1"
-description = "FullHouse — Restrained, elegant local-first Markdown editor with Pandoc export and flomo integration"
-authors = ["FullHouse"]
+name = "linery"
+version = "0.3.0"
+description = "Linery — Restrained, elegant local-first Markdown editor with Pandoc export and flomo integration"
+authors = ["Linery"]
 edition = "2021"
 
 [lib]
-name = "fullhouse_lib"
+name = "linery_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

@@ -63,7 +63,7 @@ export function FlomoComposerModal() {
       {...({ closedby: 'any' } as Record<string, string>)}
       aria-labelledby="flomo-composer-title"
       onClose={() => setOpen(false)}
-      className="fh-dialog"
+      className="ln-dialog"
     >
       <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--border-hairline)]">
         <div>

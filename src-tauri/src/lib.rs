@@ -31,10 +31,29 @@ use crate::workspace::{
     WorkspaceSnapshot,
 };
 
+const DB_FILENAME: &str = "linery.db";
+const LEGACY_DB_FILENAME: &str = "fullhouse.db";
+
 struct AppState {
     db: Mutex<FlomoDb>,
+    db_path: PathBuf,
     assets_dir: PathBuf,
     watcher: Mutex<Option<RecommendedWatcher>>,
+}
+
+fn migrate_legacy_db_if_needed(app_data: &std::path::Path) {
+    let target = app_data.join(DB_FILENAME);
+    let legacy = app_data.join(LEGACY_DB_FILENAME);
+    if !target.exists() && legacy.exists() {
+        let _ = std::fs::rename(&legacy, &target);
+        for suffix in ["-wal", "-shm"] {
+            let legacy_side = app_data.join(format!("{}{}", LEGACY_DB_FILENAME, suffix));
+            let target_side = app_data.join(format!("{}{}", DB_FILENAME, suffix));
+            if legacy_side.exists() && !target_side.exists() {
+                let _ = std::fs::rename(&legacy_side, &target_side);
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -472,8 +491,7 @@ async fn cmd_flomo_sync_incremental(
     let tok = resolve_valid_token(&state).await?;
 
     // Perform network + DB sync; open a short-lived DB handle on the same SQLite WAL file
-    let db_path = state.assets_dir.parent().unwrap().join("fullhouse.db");
-    let mut local_db = FlomoDb::open(&db_path)?;
+    let mut local_db = FlomoDb::open(&state.db_path)?;
     sync_flomo_incremental(&mut local_db, &ep, tok, days).await
 }
 
@@ -500,8 +518,7 @@ async fn cmd_flomo_reconcile_deleted(
             .unwrap_or_else(|| DEFAULT_FLOMO_MCP_URL.to_string())
     };
     let tok = resolve_valid_token(&state).await?;
-    let db_path = state.assets_dir.parent().unwrap().join("fullhouse.db");
-    let mut local_db = FlomoDb::open(&db_path)?;
+    let mut local_db = FlomoDb::open(&state.db_path)?;
     reconcile_deleted_memos(&mut local_db, &ep, tok).await
 }
 
@@ -520,8 +537,7 @@ async fn cmd_flomo_create_memo(
             .unwrap_or_else(|| DEFAULT_FLOMO_MCP_URL.to_string())
     };
     let tok = resolve_valid_token(&state).await?;
-    let db_path = state.assets_dir.parent().unwrap().join("fullhouse.db");
-    let mut local_db = FlomoDb::open(&db_path)?;
+    let mut local_db = FlomoDb::open(&state.db_path)?;
     create_flomo_memo(&mut local_db, &ep, tok, &content).await
 }
 
@@ -542,8 +558,7 @@ async fn cmd_flomo_update_memo(
             .unwrap_or_else(|| DEFAULT_FLOMO_MCP_URL.to_string())
     };
     let tok = resolve_valid_token(&state).await?;
-    let db_path = state.assets_dir.parent().unwrap().join("fullhouse.db");
-    let mut local_db = FlomoDb::open(&db_path)?;
+    let mut local_db = FlomoDb::open(&state.db_path)?;
     update_flomo_memo(
         &mut local_db,
         &ep,
@@ -558,7 +573,7 @@ async fn cmd_flomo_update_memo(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tracing_subscriber::fmt()
-        .with_env_filter("fullhouse_lib=info,warn")
+        .with_env_filter("linery_lib=info,warn")
         .init();
 
     tauri::Builder::default()
@@ -578,7 +593,8 @@ pub fn run() {
                     .expect("failed to resolve app_data_dir"),
             };
             std::fs::create_dir_all(&app_data)?;
-            let db_path = app_data.join("fullhouse.db");
+            migrate_legacy_db_if_needed(&app_data);
+            let db_path = app_data.join(DB_FILENAME);
             let assets_dir = app_data.join("flomo_assets");
             std::fs::create_dir_all(&assets_dir)?;
 
@@ -587,6 +603,7 @@ pub fn run() {
 
             app.manage(AppState {
                 db: Mutex::new(db),
+                db_path,
                 assets_dir,
                 watcher: Mutex::new(None),
             });
@@ -620,5 +637,5 @@ pub fn run() {
             cmd_flomo_update_memo,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running FullHouse Tauri application");
+        .expect("error while running Linery Tauri application");
 }

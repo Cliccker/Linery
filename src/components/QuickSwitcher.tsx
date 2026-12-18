@@ -50,7 +50,7 @@ export function QuickSwitcher({ onSelectFile }: QuickSwitcherProps) {
       {...({ closedby: 'any' } as Record<string, string>)}
       aria-labelledby="quick-switcher-title"
       onClose={() => setOpen(false)}
-      className="fh-dialog"
+      className="ln-dialog"
     >
       <h1 id="quick-switcher-title" className="sr-only">
         快速切换文档
@@ -83,7 +83,7 @@ export function QuickSwitcher({ onSelectFile }: QuickSwitcherProps) {
         />
       </div>
 
-      <div className="fh-scroll max-h-[340px] overflow-y-auto p-1.5">
+      <div className="ln-scroll max-h-[340px] overflow-y-auto p-1.5">
         {filtered.length > 0 ? (
           filtered.map((f, idx) => (
             <button

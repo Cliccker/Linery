@@ -1,6 +1,6 @@
 import { PanelRight } from 'lucide-react';
 import { useAppStore } from '../../stores/useAppStore';
-import type { FullHousePlugin } from '../types';
+import type { LineryPlugin } from '../types';
 import { FlomoSidebar } from './FlomoSidebar';
 import { FlomoPluginSettings } from './FlomoPluginSettings';
 import { FlomoComposerModal } from './FlomoComposerModal';
@@ -27,7 +27,7 @@ function FlomoTopbarButton() {
   );
 }
 
-export const flomoPlugin: FullHousePlugin = {
+export const flomoPlugin: LineryPlugin = {
   id: 'flomo',
   name: 'flomo 卡片笔记',
   description:

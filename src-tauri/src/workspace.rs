@@ -213,7 +213,7 @@ pub fn write_document_atomic(path: &str, content: &str) -> AppResult<SaveResult>
         fs::create_dir_all(parent)?;
     }
 
-    let tmp_name = format!(".fullhouse-tmp-{}.md", Uuid::new_v4());
+    let tmp_name = format!(".linery-tmp-{}.md", Uuid::new_v4());
     let tmp_path = parent.join(tmp_name);
     fs::write(&tmp_path, content.as_bytes())?;
 
@@ -339,11 +339,11 @@ mod tests {
         assert!(doc.name.ends_with(".md"));
         assert!(doc.content.starts_with("# draft"));
 
-        let saved = write_document_atomic(&doc.path, "# draft\n\n你好，FullHouse。").unwrap();
+        let saved = write_document_atomic(&doc.path, "# draft\n\n你好，Linery。").unwrap();
         assert!(saved.bytes > 0);
 
         let read_back = read_document(&doc.path).unwrap();
-        assert!(read_back.content.contains("你好，FullHouse。"));
+        assert!(read_back.content.contains("你好，Linery。"));
 
         let renamed = rename_entry(&doc.path, "chapter1.md").unwrap();
         assert!(renamed.ends_with("chapter1.md"));

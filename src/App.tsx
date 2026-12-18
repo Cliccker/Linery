@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import { confirm, open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { useAppStore } from './stores/useAppStore';
 import { api, extractErrorMessage, isConflictError } from './lib/tauri';
+import { APP_NAME } from './lib/appInfo';
 import { Topbar } from './components/Topbar';
 import { LeftSidebar } from './components/Sidebar/LeftSidebar';
 import { EditorContainer, type EditorHandle } from './components/Editor/EditorContainer';
@@ -453,7 +454,7 @@ export default function App() {
 
   // Update window title subtly
   useEffect(() => {
-    document.title = `${isDirty ? '● ' : ''}${currentFileName} — FullHouse`;
+    document.title = `${isDirty ? '● ' : ''}${currentFileName} — ${APP_NAME}`;
   }, [currentFileName, isDirty]);
 
   return (

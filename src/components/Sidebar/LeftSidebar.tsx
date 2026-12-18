@@ -279,7 +279,7 @@ export function LeftSidebar({
 
       {/* Body */}
       {leftSidebarTab === 'files' ? (
-        <div className="fh-scroll flex-1 overflow-y-auto px-1.5 py-2">
+        <div className="ln-scroll flex-1 overflow-y-auto px-1.5 py-2">
           {workspace ? (
             <>
               <div className="px-2 pb-1.5 mb-1 flex items-center justify-between text-[11px] uppercase tracking-wider text-[var(--ink-muted)]">
@@ -347,7 +347,7 @@ export function LeftSidebar({
           )}
         </div>
       ) : (
-        <div className="fh-scroll flex-1 overflow-y-auto px-2 py-2">
+        <div className="ln-scroll flex-1 overflow-y-auto px-2 py-2">
           {outline.length > 0 ? (
             <nav aria-label="文档大纲" className="flex flex-col gap-0.5">
               {outline.map((item) => (

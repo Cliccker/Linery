@@ -114,6 +114,6 @@ export const SourceEditor = forwardRef<EditorHandle, SourceEditorProps>(
       },
     }));
 
-    return <div ref={hostRef} className="fh-source-host h-full w-full overflow-hidden" />;
+    return <div ref={hostRef} className="ln-source-host h-full w-full overflow-hidden" />;
   }
 );

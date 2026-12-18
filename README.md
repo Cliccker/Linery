@@ -1,14 +1,16 @@
 <div align="center">
 
-<img src="public/icon.png" width="84" alt="FullHouse" />
+<img src="public/icon.png" width="84" alt="Linery" />
 
-# FullHouse
+# Linery
 
 **轻盈的创意写作工具**
 
+我们认为，在创意写作的过程中工具应该回归其本质。
+
 基于 **Rust + Tauri v2 + React + TypeScript** 构建，融合「纸墨人文（Paper & Ink）」设计体系、双模 Markdown 编辑、Pandoc 多格式导出与 flomo 卡片笔记检索同步。
 
-[![Release](https://img.shields.io/github/v/release/Cliccker/FullHouse?color=9C4A3B)](https://github.com/Cliccker/FullHouse/releases)
+[![Release](https://img.shields.io/github/v/release/Cliccker/Linery?color=9C4A3B)](https://github.com/Cliccker/Linery/releases)
 [![Rust](https://img.shields.io/badge/Rust-1.80%2B-orange?logo=rust)](https://www.rust-lang.org/)
 [![Tauri](https://img.shields.io/badge/Tauri-v2-24C8DB?logo=tauri)](https://v2.tauri.app/)
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react)](https://react.dev/)
@@ -21,10 +23,10 @@
 
 ## 核心特性
 
-- **纸墨人文（Paper & Ink）克制美学与零跳动工具栏**
+- **纸墨人文（Paper & Ink）克制美学**
   - 完整规范与设计边界见 [Design.md](Design.md)（工程与编程边界见 [Agent.md](Agent.md)）。
   - 内置日间「宣纸素墨」与夜间「夜读松烟」双主题、人文衬线 / 现代无衬线字体切换及一键专注模式（`Ctrl/Cmd + Shift + J`）。
-  - 三段式桌面工具栏：左侧「文件 / 关于」下拉菜单（含检查更新 Releases 入口）、居中文档名与未保存状态点、右侧快捷操作与「实时渲染 / 源码」切换。
+
 - **双模无缝 Markdown 编辑器**
   - **实时渲染模式**：基于 [Milkdown v7](https://milkdown.dev/)（ProseMirror + Remark），提供 Typora 风格的所见即所得块级编辑、`/` 斜杠插入菜单、选中浮动格式条、GFM 表格、任务列表、代码块语法高亮、LaTeX 公式、本地相对图片实时渲染以及中文 IME 组合态防护。
   - **纯源码模式**：基于 [CodeMirror 6](https://codemirror.net/)，纸墨语法弱化高亮 + 内置查找替换（`Ctrl/Cmd + F`）。
@@ -47,7 +49,7 @@
 ## 架构概览
 
 ```text
-FullHouse/
+Linery/
 ├── Agent.md                  # 编程边界、架构约束与验证门禁
 ├── Design.md                 # 纸墨人文设计规范与设计边界
 ├── src/                      # React 19 + TypeScript + Tailwind v4 前端
@@ -105,8 +107,8 @@ FullHouse/
 
 ```bash
 # 1. 克隆仓库
-git clone https://github.com/Cliccker/FullHouse.git
-cd FullHouse
+git clone https://github.com/Cliccker/Linery.git
+cd Linery
 
 # 2. 安装前端依赖
 pnpm install
@@ -127,11 +129,11 @@ pnpm tauri build
 
 ### 下载与自动发布
 
-可直接前往 [GitHub Releases](https://github.com/Cliccker/FullHouse/releases) 下载对应平台的安装包（Windows NSIS/MSI、macOS DMG、Linux AppImage/DEB）或 Windows 绿色便携版（`*_portable.zip`）。
+可直接前往 [GitHub Releases](https://github.com/Cliccker/Linery/releases) 下载对应平台的安装包（Windows NSIS/MSI、macOS DMG、Linux AppImage/DEB）或 Windows 绿色便携版（`*_portable.zip`）。
 
 推送符合 `v*` 规则的版本标签（如 `git tag v0.1.0 && git push origin v0.1.0`）将自动触发 GitHub Actions 构建并发布对应版本。
 
-> **便携模式说明**：将编译产物 `FullHouse.exe` 复制到任意目录并在同级新建 `data/` 文件夹，应用启动后会自动将 SQLite 数据库与 flomo 附件保存在 `data/` 目录内，实现免安装绿色便携使用。
+> **便携模式说明**：将编译产物 `Linery.exe` 复制到任意目录并在同级新建 `data/` 文件夹，应用启动后会自动将 SQLite 数据库与 flomo 附件保存在 `data/` 目录内，实现免安装绿色便携使用。
 
 ---
 

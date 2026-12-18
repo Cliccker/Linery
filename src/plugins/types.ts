@@ -7,7 +7,7 @@ export interface EditorContextMenuItem {
   onSelect: (selectedText: string) => void;
 }
 
-export interface FullHousePlugin {
+export interface LineryPlugin {
   id: string;
   name: string;
   description: string;

@@ -1,13 +1,13 @@
-# Agent.md — FullHouse 编程边界与工程规范
+# Agent.md — Linery 编程边界与工程规范
 
-本文档定义在 **FullHouse**（Rust + Tauri v2 + React 19 + TypeScript）项目中进行代码编写、重构与功能扩展时必须遵守的**工程边界、架构约束与验证标准**。视觉与交互规范请同步遵循 [Design.md](Design.md)。
+本文档定义在 **Linery**（Rust + Tauri v2 + React 19 + TypeScript）项目中进行代码编写、重构与功能扩展时必须遵守的**工程边界、架构约束与验证标准**。视觉与交互规范请同步遵循 [Design.md](Design.md)。
 
 ---
 
 ## 1. 项目定位与核心原则
 
 - **定位**：**轻盈的创意写作工具**（本地优先 Markdown 桌面应用）。
-- **命名边界**：产品统一命名 **FullHouse**，不引入中文产品别名。
+- **命名边界**：产品统一命名 **Linery**，不引入中文产品别名。
 - **版本单一真相**：发布升级版本号时，必须同步更新以下 4 处文件：
   1. `package.json` (`version`)
   2. `src-tauri/Cargo.toml` (`package.version`)
@@ -66,7 +66,7 @@
 
 - **核心纯洁性**：核心层（`src/App.tsx`、`src/components/Topbar.tsx`、`src/components/Editor/*`、`src/components/Settings/SettingsModal.tsx`）**严禁**直接 `import` 任何具体插件目录（如 `src/plugins/flomo/*`），只能通过 `src/plugins/types.ts` 与 `src/plugins/registry.ts` 进行解耦装配。
 - **插件封装规范**：
-  - 所有第三方知识库、卡片笔记、云同步或扩展能力必须位于 `src/plugins/<plugin-id>/` 并实现 `FullHousePlugin` 接口；
+  - 所有第三方知识库、卡片笔记、云同步或扩展能力必须位于 `src/plugins/<plugin-id>/` 并实现 `LineryPlugin` 接口；
   - 新插件默认 `defaultEnabled: false`，启停状态持久化至 SQLite `app_settings`（键名 `plugin.<id>.enabled`）；
   - 插件停用时，必须自动关闭其侧栏与弹窗，且不渲染顶栏按钮、不拦截编辑器右键菜单、不触发其专属快捷键。
 
@@ -76,7 +76,7 @@
 
 1. **中文 IME 安全**：Milkdown 实时渲染、大纲解析与自动保存必须尊重 `compositionstart` / `compositionend`，严禁在中文输入法组合态期间触发破坏光标的同步更新。
 2. **原生 Web 能力优先**（遵循 Modern Web Guidance）：
-   - 模态弹窗一律使用原生 `<dialog className="fh-dialog">` + `showModal()` + `closedby="any"`（保留指针回退），**禁止**手写 `div` 伪遮罩或手动添加冗余 `role="dialog"` / `aria-modal`；
+   - 模态弹窗一律使用原生 `<dialog className="ln-dialog">` + `showModal()` + `closedby="any"`（保留指针回退），**禁止**手写 `div` 伪遮罩或手动添加冗余 `role="dialog"` / `aria-modal`；
    - 主题切换通过 `<meta name="color-scheme">` + CSS `:root:has(...)` + `light-dark()` 实现，禁止依赖 JS `.dark` 类做唯一色彩分支；
    - 自定义滚动条优先使用标准 `scrollbar-width` / `scrollbar-color`，`::-webkit-scrollbar` 仅放在 `@supports not (scrollbar-color: auto)` 回退块内。
 3. **右键菜单边界**：`EditorContainer` 仅在已启用插件确实提供了当前上下文操作项时才拦截 `onContextMenu`；否则放行系统原生右键菜单。

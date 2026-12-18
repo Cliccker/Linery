@@ -211,7 +211,7 @@ export function FlomoNoteEditor({
               onCancel();
             }
           }}
-          className="fh-scroll relative z-10 w-full resize-y bg-transparent px-3 py-2.5 text-[13px] leading-[1.7] whitespace-pre-wrap break-words font-sans text-transparent caret-[var(--accent)] outline-none selection:bg-[var(--accent-soft)]"
+          className="ln-scroll relative z-10 w-full resize-y bg-transparent px-3 py-2.5 text-[13px] leading-[1.7] whitespace-pre-wrap break-words font-sans text-transparent caret-[var(--accent)] outline-none selection:bg-[var(--accent-soft)]"
         />
 
         {/* `#` tag autocomplete popover */}

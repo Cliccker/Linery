@@ -7,13 +7,13 @@
     <meta name="color-scheme" content="light dark" />
     <script>
       try {
-        var saved = localStorage.getItem('fullhouse-color-scheme');
+        var saved = localStorage.getItem('linery-color-scheme') || localStorage.getItem('fullhouse-color-scheme');
         if (saved === 'light' || saved === 'dark') {
           document.querySelector('meta[name="color-scheme"]').content = saved;
         }
       } catch (e) {}
     </script>
-    <title>FullHouse</title>
+    <title>Linery</title>
   </head>
   <body>
     <div id="root"></div>

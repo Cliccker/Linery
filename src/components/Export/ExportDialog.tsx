@@ -118,7 +118,7 @@ export function ExportDialog() {
       {...({ closedby: 'any' } as Record<string, string>)}
       aria-labelledby="export-dialog-title"
       onClose={() => setOpen(false)}
-      className="fh-dialog"
+      className="ln-dialog"
     >
       {/* Header */}
       <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--border-hairline)]">
@@ -143,7 +143,7 @@ export function ExportDialog() {
       </div>
 
       {/* Body */}
-      <div className="fh-scroll overflow-y-auto px-5 py-4 flex flex-col gap-4">
+      <div className="ln-scroll overflow-y-auto px-5 py-4 flex flex-col gap-4">
         {/* Format Grid */}
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           {FORMAT_OPTIONS.map((opt) => (

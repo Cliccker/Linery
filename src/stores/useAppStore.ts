@@ -116,7 +116,9 @@ interface AppStore {
 
 function getInitialTheme(): ThemePreference {
   try {
-    const saved = localStorage.getItem('fullhouse-color-scheme');
+    const saved =
+      localStorage.getItem('linery-color-scheme') ??
+      localStorage.getItem('fullhouse-color-scheme');
     if (saved === 'light' || saved === 'dark') return saved;
   } catch {
     // ignore
@@ -126,7 +128,9 @@ function getInitialTheme(): ThemePreference {
 
 function getInitialFont(): FontPreset {
   try {
-    const saved = localStorage.getItem('fullhouse-font-preset');
+    const saved =
+      localStorage.getItem('linery-font-preset') ??
+      localStorage.getItem('fullhouse-font-preset');
     if (saved === 'sans' || saved === 'serif') return saved;
   } catch {
     // ignore
@@ -141,9 +145,10 @@ export function applyThemeToDocument(theme: ThemePreference) {
   }
   try {
     if (theme === 'system') {
+      localStorage.removeItem('linery-color-scheme');
       localStorage.removeItem('fullhouse-color-scheme');
     } else {
-      localStorage.setItem('fullhouse-color-scheme', theme);
+      localStorage.setItem('linery-color-scheme', theme);
     }
   } catch {
     // ignore
@@ -250,7 +255,7 @@ export const useAppStore = create<AppStore>((set) => ({
   },
   setFontPreset: (fontPreset) => {
     try {
-      localStorage.setItem('fullhouse-font-preset', fontPreset);
+      localStorage.setItem('linery-font-preset', fontPreset);
     } catch {
       // ignore
     }

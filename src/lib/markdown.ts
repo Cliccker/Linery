@@ -71,9 +71,9 @@ export function flattenFiles(nodes: FileTreeNode[]): FileTreeNode[] {
   return out;
 }
 
-export const WELCOME_MARKDOWN = `# FullHouse
+export const WELCOME_MARKDOWN = `# Linery
 
-欢迎使用 **FullHouse**——轻盈的创意写作工具。
+欢迎使用 **Linery**——轻盈的创意写作工具。
 
 > 好的写作工具应当退居文字之后，只在需要时伸出援手。
 

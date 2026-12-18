@@ -173,7 +173,7 @@ export const WysiwygEditor = forwardRef<EditorHandle, WysiwygEditorProps>(
     return (
       <div
         ref={containerRef}
-        className="fh-wysiwyg-host fh-scroll h-full w-full overflow-y-auto"
+        className="ln-wysiwyg-host ln-scroll h-full w-full overflow-y-auto"
       />
     );
   }

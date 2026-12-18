@@ -70,8 +70,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: 'FullHouse ${{ github.ref_name }}'
-          releaseBody: 'FullHouse ${{ github.ref_name }} 自动构建发布：包含各平台安装包与 Windows 绿色便携版（`*_portable.zip`）。'
+          releaseName: 'Linery ${{ github.ref_name }}'
+          releaseBody: 'Linery ${{ github.ref_name }} 自动构建发布：包含各平台安装包与 Windows 绿色便携版（`*_portable.zip`）。'
           releaseDraft: false
           prerelease: false
           args: ${{ matrix.args }}
@@ -83,17 +83,17 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $tag = "${{ github.ref_name }}"
-          $portableDir = "FullHouse_${tag}_x64_portable"
+          $portableDir = "Linery_${tag}_x64_portable"
           $dataDir = Join-Path $portableDir "data"
           $zipName = "${portableDir}.zip"
 
           New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
-          Copy-Item "src-tauri\target\release\fullhouse.exe" (Join-Path $portableDir "FullHouse.exe")
-          Set-Content -Encoding UTF8 -Path (Join-Path $dataDir ".keep") -Value "Portable data directory for FullHouse"
+          Copy-Item "src-tauri\target\release\linery.exe" (Join-Path $portableDir "Linery.exe")
+          Set-Content -Encoding UTF8 -Path (Join-Path $dataDir ".keep") -Value "Portable data directory for Linery"
           Set-Content -Encoding UTF8 -Path (Join-Path $portableDir "README.txt") -Value @"
-          FullHouse ${tag} Portable
+          Linery ${tag} Portable
           =========================
-          1. Run FullHouse.exe directly without installation.
+          1. Run Linery.exe directly without installation.
           2. Local SQLite database and flomo assets are stored inside the sibling data\ folder.
           3. For Pandoc export, ensure pandoc is installed in PATH or configured in the Export dialog.
           "@

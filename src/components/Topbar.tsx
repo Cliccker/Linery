@@ -403,27 +403,27 @@ export function Topbar({
             type="button"
             onClick={() => setMode('wysiwyg')}
             title="实时渲染模式 (Ctrl+/)"
-            className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[12px] font-medium transition-colors ${
+            aria-label="实时渲染模式"
+            className={`flex items-center justify-center px-2 py-1 rounded-md transition-colors ${
               mode === 'wysiwyg'
                 ? 'bg-[var(--bg-elevated)] text-[var(--ink-primary)] shadow-xs'
                 : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
             }`}
           >
             <Eye className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">实时渲染</span>
           </button>
           <button
             type="button"
             onClick={() => setMode('source')}
             title="纯源码模式 (Ctrl+/)"
-            className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[12px] font-medium transition-colors ${
+            aria-label="纯源码模式"
+            className={`flex items-center justify-center px-2 py-1 rounded-md transition-colors ${
               mode === 'source'
                 ? 'bg-[var(--bg-elevated)] text-[var(--ink-primary)] shadow-xs'
                 : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
             }`}
           >
             <Code2 className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">源码</span>
           </button>
         </div>
 

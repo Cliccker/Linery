@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 /* ==========================================================================
-   FullHouse — Paper & Ink Design Tokens
+   Linery — Paper & Ink Design Tokens
    Follows Modern Web Guidance: color-scheme: light dark + light-dark()
    ========================================================================== */
 
@@ -95,30 +95,30 @@ body,
 }
 
 /* Standard thin scrollbars with WebKit fallback */
-.fh-scroll {
+.ln-scroll {
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 @supports not (scrollbar-color: auto) {
-  .fh-scroll {
+  .ln-scroll {
     scrollbar-width: auto;
   }
-  .fh-scroll::-webkit-scrollbar {
+  .ln-scroll::-webkit-scrollbar {
     width: 7px;
     height: 7px;
   }
-  .fh-scroll::-webkit-scrollbar-thumb {
+  .ln-scroll::-webkit-scrollbar-thumb {
     background: var(--scrollbar-thumb);
     border-radius: 999px;
   }
-  .fh-scroll::-webkit-scrollbar-track {
+  .ln-scroll::-webkit-scrollbar-track {
     background: var(--scrollbar-track);
   }
 }
 
 /* Native <dialog> modal styling per Modern Web Guidance */
-dialog.fh-dialog {
+dialog.ln-dialog {
   margin: auto;
   padding: 0;
   border: 1px solid var(--border-strong);
@@ -132,16 +132,16 @@ dialog.fh-dialog {
   overflow: hidden;
 }
 
-dialog.fh-dialog[open] {
+dialog.ln-dialog[open] {
   display: flex;
   flex-direction: column;
 }
 
-dialog.fh-dialog:modal {
+dialog.ln-dialog:modal {
   overscroll-behavior: contain;
 }
 
-dialog.fh-dialog::backdrop {
+dialog.ln-dialog::backdrop {
   background: light-dark(rgba(35, 33, 30, 0.28), rgba(0, 0, 0, 0.56));
   backdrop-filter: blur(3px);
   overflow: hidden;
@@ -149,7 +149,7 @@ dialog.fh-dialog::backdrop {
 }
 
 /* Milkdown Crepe Paper & Ink overrides */
-.fh-wysiwyg-host .milkdown {
+.ln-wysiwyg-host .milkdown {
   background: transparent !important;
   color: var(--ink-primary) !important;
   font-family: var(--font-editor) !important;
@@ -177,7 +177,7 @@ dialog.fh-dialog::backdrop {
   --crepe-font-code: var(--font-mono);
 }
 
-.fh-wysiwyg-host .milkdown .ProseMirror {
+.ln-wysiwyg-host .milkdown .ProseMirror {
   padding: 48px 32px 35vh 32px !important;
   max-width: 784px;
   margin: 0 auto;
@@ -188,7 +188,7 @@ dialog.fh-dialog::backdrop {
   color: var(--ink-primary);
 }
 
-.fh-wysiwyg-host .milkdown .ProseMirror h1 {
+.ln-wysiwyg-host .milkdown .ProseMirror h1 {
   font-size: 1.85rem;
   font-weight: 650;
   line-height: 1.32;
@@ -197,7 +197,7 @@ dialog.fh-dialog::backdrop {
   margin-bottom: 0.9em;
 }
 
-.fh-wysiwyg-host .milkdown .ProseMirror h2 {
+.ln-wysiwyg-host .milkdown .ProseMirror h2 {
   font-size: 1.40rem;
   font-weight: 620;
   line-height: 1.38;
@@ -207,7 +207,7 @@ dialog.fh-dialog::backdrop {
   border-bottom: 1px solid var(--border-hairline);
 }
 
-.fh-wysiwyg-host .milkdown .ProseMirror h3 {
+.ln-wysiwyg-host .milkdown .ProseMirror h3 {
   font-size: 1.16rem;
   font-weight: 600;
   line-height: 1.45;
@@ -215,18 +215,18 @@ dialog.fh-dialog::backdrop {
   margin-bottom: 0.5em;
 }
 
-.fh-wysiwyg-host .milkdown .ProseMirror p {
+.ln-wysiwyg-host .milkdown .ProseMirror p {
   margin-bottom: 1.05em;
 }
 
-.fh-wysiwyg-host .milkdown .ProseMirror blockquote {
+.ln-wysiwyg-host .milkdown .ProseMirror blockquote {
   border-left: 2.5px solid var(--accent);
   padding-left: 1.15em;
   color: var(--ink-secondary);
   margin: 1.15em 0;
 }
 
-.fh-wysiwyg-host .milkdown .ProseMirror code {
+.ln-wysiwyg-host .milkdown .ProseMirror code {
   font-family: var(--font-mono);
   font-size: 0.875em;
   background: var(--bg-subtle);
@@ -234,13 +234,13 @@ dialog.fh-dialog::backdrop {
   border-radius: 4px;
 }
 
-.fh-wysiwyg-host .milkdown .ProseMirror pre code {
+.ln-wysiwyg-host .milkdown .ProseMirror pre code {
   background: transparent;
   padding: 0;
 }
 
 /* CodeMirror Source Mode Paper & Ink container */
-.fh-source-host .cm-editor {
+.ln-source-host .cm-editor {
   height: 100%;
   background: transparent;
   color: var(--ink-primary);
@@ -249,30 +249,30 @@ dialog.fh-dialog::backdrop {
   line-height: 1.8;
 }
 
-.fh-source-host .cm-editor.cm-focused {
+.ln-source-host .cm-editor.cm-focused {
   outline: none;
 }
 
-.fh-source-host .cm-scroller {
+.ln-source-host .cm-scroller {
   padding: 48px 32px 35vh 32px;
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
-.fh-source-host .cm-content {
+.ln-source-host .cm-content {
   max-width: 720px;
   margin: 0 auto;
   caret-color: var(--accent);
 }
 
-.fh-source-host .cm-activeLine {
+.ln-source-host .cm-activeLine {
   background-color: var(--accent-soft);
   border-radius: 4px;
 }
 
-.fh-source-host .cm-selectionBackground,
-.fh-source-host ::selection {
+.ln-source-host .cm-selectionBackground,
+.ln-source-host ::selection {
   background-color: var(--accent-soft) !important;
 }
 
