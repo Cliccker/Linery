@@ -1,0 +1,42 @@
+[package]
+name = "fullhouse"
+version = "0.1.0"
+description = "FullHouse — Restrained, elegant local-first Markdown editor with Pandoc export and flomo integration"
+authors = ["FullHouse"]
+edition = "2021"
+
+[lib]
+name = "fullhouse_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["protocol-asset"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+zip = "2"
+scraper = "0.22"
+ego-tree = "0.10"
+sha2 = "0.10"
+hex = "0.4"
+regex = "1"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+url = "2"
+base64 = "0.22"
+notify = "7"
+keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service"] }
+rand = "0.8"
+
+[dev-dependencies]
+tempfile = "3"

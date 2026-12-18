@@ -1,0 +1,290 @@
+@import "tailwindcss";
+
+/* ==========================================================================
+   FullHouse — Paper & Ink Design Tokens
+   Follows Modern Web Guidance: color-scheme: light dark + light-dark()
+   ========================================================================== */
+
+:root {
+  color-scheme: light dark;
+
+  &:has(> head > meta[name="color-scheme"][content="dark"]) {
+    color-scheme: dark;
+  }
+  &:has(> head > meta[name="color-scheme"][content="light"]) {
+    color-scheme: light;
+  }
+
+  /* Surfaces */
+  --bg-canvas: light-dark(#FAF8F4, #191816);
+  --bg-sidebar: light-dark(#F3EFE8, #141311);
+  --bg-elevated: light-dark(#FFFFFF, #22201D);
+  --bg-subtle: light-dark(#ECE7DE, #2A2724);
+  --bg-active: light-dark(#E4DDD1, #332F2B);
+
+  /* Inks */
+  --ink-primary: light-dark(#23211E, #E7E2D8);
+  --ink-secondary: light-dark(#666057, #9E978C);
+  --ink-muted: light-dark(#9A9389, #6E685F);
+
+  /* Borders */
+  --border-hairline: light-dark(rgba(35, 33, 30, 0.08), rgba(231, 226, 216, 0.08));
+  --border-strong: light-dark(rgba(35, 33, 30, 0.16), rgba(231, 226, 216, 0.18));
+
+  /* Accents */
+  --accent: light-dark(#9C4A3B, #CE7E6D);
+  --accent-soft: light-dark(rgba(156, 74, 59, 0.10), rgba(206, 126, 109, 0.15));
+  --accent-hover: light-dark(#843B2E, #DC9181);
+  --sage: light-dark(#4E6E58, #74A383);
+  --amber: light-dark(#A67533, #D4A159);
+  --danger: light-dark(#B23A32, #D96B63);
+
+  /* Scrollbar */
+  --scrollbar-thumb: light-dark(rgba(35, 33, 30, 0.22), rgba(231, 226, 216, 0.22));
+  --scrollbar-track: transparent;
+
+  /* Typography */
+  --font-ui: "Inter", "PingFang SC", "Microsoft YaHei UI", system-ui, -apple-system, sans-serif;
+  --font-serif: "Newsreader", "Source Serif 4", "Noto Serif SC", "Songti SC", "STSong", Georgia, serif;
+  --font-sans: "Inter", "Noto Sans SC", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", "Noto Sans Mono CJK SC", Consolas, monospace;
+  --font-editor: var(--font-serif);
+
+  /* Shadows */
+  --shadow-popover: light-dark(
+    0 8px 28px rgba(35, 33, 30, 0.08), 0 1px 3px rgba(35, 33, 30, 0.06),
+    0 12px 32px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.30)
+  );
+}
+
+[data-font="sans"] {
+  --font-editor: var(--font-sans);
+}
+
+[data-font="serif"] {
+  --font-editor: var(--font-serif);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  width: 100%;
+  overflow: hidden;
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background-color: var(--accent-soft);
+}
+
+/* Accessible focus ring */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Standard thin scrollbars with WebKit fallback */
+.fh-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+@supports not (scrollbar-color: auto) {
+  .fh-scroll {
+    scrollbar-width: auto;
+  }
+  .fh-scroll::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+  .fh-scroll::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 999px;
+  }
+  .fh-scroll::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}
+
+/* Native <dialog> modal styling per Modern Web Guidance */
+dialog.fh-dialog {
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  color: var(--ink-primary);
+  box-shadow: var(--shadow-popover);
+  max-width: min(560px, 92vw);
+  width: 100%;
+  max-height: 86vh;
+  overflow: hidden;
+}
+
+dialog.fh-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.fh-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.fh-dialog::backdrop {
+  background: light-dark(rgba(35, 33, 30, 0.28), rgba(0, 0, 0, 0.56));
+  backdrop-filter: blur(3px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+/* Milkdown Crepe Paper & Ink overrides */
+.fh-wysiwyg-host .milkdown {
+  background: transparent !important;
+  color: var(--ink-primary) !important;
+  font-family: var(--font-editor) !important;
+
+  --crepe-color-background: var(--bg-canvas);
+  --crepe-color-on-background: var(--ink-primary);
+  --crepe-color-surface: var(--bg-elevated);
+  --crepe-color-surface-low: var(--bg-sidebar);
+  --crepe-color-on-surface: var(--ink-primary);
+  --crepe-color-on-surface-variant: var(--ink-secondary);
+  --crepe-color-outline: var(--border-strong);
+  --crepe-color-primary: var(--accent);
+  --crepe-color-secondary: var(--bg-subtle);
+  --crepe-color-on-secondary: var(--ink-primary);
+  --crepe-color-inverse: var(--ink-primary);
+  --crepe-color-on-inverse: var(--bg-canvas);
+  --crepe-color-inline-code: var(--accent);
+  --crepe-color-error: var(--danger);
+  --crepe-color-hover: var(--bg-subtle);
+  --crepe-color-selected: var(--accent-soft);
+  --crepe-color-inline-area: var(--bg-subtle);
+
+  --crepe-font-title: var(--font-editor);
+  --crepe-font-default: var(--font-editor);
+  --crepe-font-code: var(--font-mono);
+}
+
+.fh-wysiwyg-host .milkdown .ProseMirror {
+  padding: 48px 32px 35vh 32px !important;
+  max-width: 784px;
+  margin: 0 auto;
+  min-height: 100%;
+  outline: none !important;
+  font-size: 16.5px;
+  line-height: 1.82;
+  color: var(--ink-primary);
+}
+
+.fh-wysiwyg-host .milkdown .ProseMirror h1 {
+  font-size: 1.85rem;
+  font-weight: 650;
+  line-height: 1.32;
+  letter-spacing: -0.02em;
+  margin-top: 0.2em;
+  margin-bottom: 0.9em;
+}
+
+.fh-wysiwyg-host .milkdown .ProseMirror h2 {
+  font-size: 1.40rem;
+  font-weight: 620;
+  line-height: 1.38;
+  margin-top: 1.8em;
+  margin-bottom: 0.65em;
+  padding-bottom: 0.25em;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.fh-wysiwyg-host .milkdown .ProseMirror h3 {
+  font-size: 1.16rem;
+  font-weight: 600;
+  line-height: 1.45;
+  margin-top: 1.45em;
+  margin-bottom: 0.5em;
+}
+
+.fh-wysiwyg-host .milkdown .ProseMirror p {
+  margin-bottom: 1.05em;
+}
+
+.fh-wysiwyg-host .milkdown .ProseMirror blockquote {
+  border-left: 2.5px solid var(--accent);
+  padding-left: 1.15em;
+  color: var(--ink-secondary);
+  margin: 1.15em 0;
+}
+
+.fh-wysiwyg-host .milkdown .ProseMirror code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  background: var(--bg-subtle);
+  padding: 0.12em 0.38em;
+  border-radius: 4px;
+}
+
+.fh-wysiwyg-host .milkdown .ProseMirror pre code {
+  background: transparent;
+  padding: 0;
+}
+
+/* CodeMirror Source Mode Paper & Ink container */
+.fh-source-host .cm-editor {
+  height: 100%;
+  background: transparent;
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  font-size: 14.5px;
+  line-height: 1.8;
+}
+
+.fh-source-host .cm-editor.cm-focused {
+  outline: none;
+}
+
+.fh-source-host .cm-scroller {
+  padding: 48px 32px 35vh 32px;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+.fh-source-host .cm-content {
+  max-width: 720px;
+  margin: 0 auto;
+  caret-color: var(--accent);
+}
+
+.fh-source-host .cm-activeLine {
+  background-color: var(--accent-soft);
+  border-radius: 4px;
+}
+
+.fh-source-host .cm-selectionBackground,
+.fh-source-host ::selection {
+  background-color: var(--accent-soft) !important;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

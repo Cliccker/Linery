@@ -1,0 +1,549 @@
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use rand::RngCore;
+use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+use url::Url;
+
+use crate::error::{AppError, AppResult};
+
+pub const DEFAULT_FLOMO_MCP_URL: &str = "https://flomoapp.com/mcp";
+const KEYRING_SERVICE: &str = "com.fullhouse.writer";
+const KEYRING_ACCOUNT_TOKEN: &str = "flomo_mcp_token";
+const KEYRING_ACCOUNT_REFRESH_TOKEN: &str = "flomo_mcp_refresh_token";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OAuthTokenBundle {
+    pub access_token: String,
+    pub refresh_token: Option<String>,
+    pub expires_at_unix: Option<i64>,
+    pub token_endpoint: String,
+    pub client_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpToolInfo {
+    pub name: String,
+    pub description: Option<String>,
+    pub input_schema: Option<Value>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct McpConnectionTestResult {
+    pub connected: bool,
+    pub endpoint: String,
+    pub server_name: Option<String>,
+    pub server_version: Option<String>,
+    pub tools: Vec<McpToolInfo>,
+}
+
+/// Store a secret in OS keyring if available, verifying read-back.
+pub fn save_secret_secure(account: &str, secret: &str) -> Result<(), String> {
+    let entry = keyring::Entry::new(KEYRING_SERVICE, account).map_err(|e| e.to_string())?;
+    let trimmed = secret.trim();
+    if trimmed.is_empty() {
+        let _ = entry.delete_credential();
+        return Ok(());
+    }
+    entry.set_password(trimmed).map_err(|e| e.to_string())?;
+    // Verify the credential actually persisted and reads back identically
+    match entry.get_password() {
+        Ok(read_back) if read_back.trim() == trimmed => Ok(()),
+        Ok(_) => Err("keyring read-back mismatch".to_string()),
+        Err(e) => Err(format!("keyring read-back failed: {}", e)),
+    }
+}
+
+pub fn load_secret_secure(account: &str) -> Option<String> {
+    let entry = keyring::Entry::new(KEYRING_SERVICE, account).ok()?;
+    entry
+        .get_password()
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// Store access token in OS keyring if available.
+pub fn save_token_secure(token: &str) -> Result<(), String> {
+    save_secret_secure(KEYRING_ACCOUNT_TOKEN, token)
+}
+
+pub fn load_token_secure() -> Option<String> {
+    load_secret_secure(KEYRING_ACCOUNT_TOKEN)
+}
+
+pub fn save_refresh_token_secure(token: &str) -> Result<(), String> {
+    save_secret_secure(KEYRING_ACCOUNT_REFRESH_TOKEN, token)
+}
+
+pub fn load_refresh_token_secure() -> Option<String> {
+    load_secret_secure(KEYRING_ACCOUNT_REFRESH_TOKEN)
+}
+
+pub struct McpStreamableClient {
+    http: reqwest::Client,
+    endpoint: String,
+    bearer_token: Option<String>,
+    session_id: Option<String>,
+    next_id: AtomicU64,
+}
+
+impl McpStreamableClient {
+    pub fn new(endpoint: impl Into<String>, bearer_token: Option<String>) -> AppResult<Self> {
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(45))
+            .user_agent("FullHouse-Writer/0.1.0")
+            .build()?;
+        Ok(Self {
+            http,
+            endpoint: endpoint.into(),
+            bearer_token: bearer_token
+                .map(|t| t.trim().to_string())
+                .filter(|t| !t.is_empty()),
+            session_id: None,
+            next_id: AtomicU64::new(1),
+        })
+    }
+
+    pub async fn initialize(&mut self) -> AppResult<(Option<String>, Option<String>)> {
+        let params = json!({
+            "protocolVersion": "2025-03-26",
+            "capabilities": {
+                "tools": {}
+            },
+            "clientInfo": {
+                "name": "FullHouse",
+                "version": "0.1.0"
+            }
+        });
+
+        let result = self.rpc_request("initialize", Some(params)).await?;
+        let server_name = result
+            .pointer("/serverInfo/name")
+            .and_then(|v| v.as_str())
+            .map(String::from);
+        let server_version = result
+            .pointer("/serverInfo/version")
+            .and_then(|v| v.as_str())
+            .map(String::from);
+
+        // Best-effort initialized notification
+        let _ = self.rpc_notify("notifications/initialized", None).await;
+
+        Ok((server_name, server_version))
+    }
+
+    pub async fn list_tools(&mut self) -> AppResult<Vec<McpToolInfo>> {
+        let result = self.rpc_request("tools/list", Some(json!({}))).await?;
+        let tools_arr = result
+            .get("tools")
+            .and_then(|v| v.as_array())
+            .cloned()
+            .unwrap_or_default();
+
+        let mut tools = Vec::new();
+        for item in tools_arr {
+            if let Some(name) = item.get("name").and_then(|v| v.as_str()) {
+                tools.push(McpToolInfo {
+                    name: name.to_string(),
+                    description: item
+                        .get("description")
+                        .and_then(|v| v.as_str())
+                        .map(String::from),
+                    input_schema: item.get("inputSchema").cloned(),
+                });
+            }
+        }
+        Ok(tools)
+    }
+
+    pub async fn call_tool(&mut self, name: &str, arguments: Value) -> AppResult<Value> {
+        self.rpc_request(
+            "tools/call",
+            Some(json!({
+                "name": name,
+                "arguments": arguments
+            })),
+        )
+        .await
+    }
+
+    async fn rpc_notify(&mut self, method: &str, params: Option<Value>) -> AppResult<()> {
+        let mut body = json!({
+            "jsonrpc": "2.0",
+            "method": method
+        });
+        if let Some(p) = params {
+            body["params"] = p;
+        }
+        let mut req = self
+            .http
+            .post(&self.endpoint)
+            .header(CONTENT_TYPE, "application/json")
+            .header(ACCEPT, "application/json, text/event-stream");
+        if let Some(tok) = &self.bearer_token {
+            req = req.header(AUTHORIZATION, format!("Bearer {}", tok));
+        }
+        if let Some(sid) = &self.session_id {
+            req = req.header("Mcp-Session-Id", sid);
+        }
+        let _ = req.json(&body).send().await?;
+        Ok(())
+    }
+
+    async fn rpc_request(&mut self, method: &str, params: Option<Value>) -> AppResult<Value> {
+        let id = self.next_id.fetch_add(1, Ordering::SeqCst);
+        let mut body = json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": method
+        });
+        if let Some(p) = params {
+            body["params"] = p;
+        }
+
+        let mut req = self
+            .http
+            .post(&self.endpoint)
+            .header(CONTENT_TYPE, "application/json")
+            .header(ACCEPT, "application/json, text/event-stream");
+
+        if let Some(tok) = &self.bearer_token {
+            req = req.header(AUTHORIZATION, format!("Bearer {}", tok));
+        }
+        if let Some(sid) = &self.session_id {
+            req = req.header("Mcp-Session-Id", sid);
+        }
+
+        let resp = req.json(&body).send().await?;
+        let status = resp.status();
+
+        if status.as_u16() == 401 || status.as_u16() == 403 {
+            let detail = resp.text().await.unwrap_or_default();
+            return Err(AppError::McpAuth(format!(
+                "flomo MCP 鉴权失败 (HTTP {}): 请检查 Token 或重新进行 OAuth 授权。{}",
+                status.as_u16(),
+                detail.chars().take(200).collect::<String>()
+            )));
+        }
+
+        if let Some(sid) = resp
+            .headers()
+            .get("mcp-session-id")
+            .and_then(|v| v.to_str().ok())
+        {
+            self.session_id = Some(sid.to_string());
+        }
+
+        let content_type = resp
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+
+        let text = resp.text().await?;
+        if !status.is_success() {
+            return Err(AppError::McpProtocol(format!(
+                "MCP 服务返回错误 HTTP {}: {}",
+                status.as_u16(),
+                text.chars().take(300).collect::<String>()
+            )));
+        }
+
+        let rpc_value = if content_type.contains("text/event-stream") || text.starts_with("event:") || text.starts_with("data:") {
+            parse_sse_jsonrpc(&text, id)?
+        } else {
+            serde_json::from_str::<Value>(&text).map_err(|e| {
+                AppError::McpProtocol(format!("解析 MCP JSON 响应失败: {} (body: {})", e, text.chars().take(200).collect::<String>()))
+            })?
+        };
+
+        if let Some(err) = rpc_value.get("error") {
+            let msg = err
+                .get("message")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Unknown MCP JSON-RPC error");
+            return Err(AppError::McpProtocol(format!("MCP RPC error: {}", msg)));
+        }
+
+        rpc_value.get("result").cloned().ok_or_else(|| {
+            AppError::McpProtocol("MCP 响应缺少 result 字段".to_string())
+        })
+    }
+}
+
+/// Extract the matching JSON-RPC message from a `text/event-stream` response body.
+fn parse_sse_jsonrpc(sse_body: &str, expected_id: u64) -> AppResult<Value> {
+    let mut last_valid: Option<Value> = None;
+    let mut data_buf = String::new();
+
+    for line in sse_body.lines().chain(std::iter::once("")) {
+        if let Some(rest) = line.strip_prefix("data:") {
+            if !data_buf.is_empty() {
+                data_buf.push('\n');
+            }
+            data_buf.push_str(rest.trim());
+        } else if line.trim().is_empty() && !data_buf.is_empty() {
+            if let Ok(val) = serde_json::from_str::<Value>(&data_buf) {
+                if val.get("id").and_then(|v| v.as_u64()) == Some(expected_id) {
+                    return Ok(val);
+                }
+                if val.get("result").is_some() || val.get("error").is_some() {
+                    last_valid = Some(val);
+                }
+            }
+            data_buf.clear();
+        }
+    }
+
+    last_valid.ok_or_else(|| {
+        AppError::McpProtocol("未能从 MCP SSE 流中解析出有效的 JSON-RPC 响应".to_string())
+    })
+}
+
+/// Perform OAuth 2.1 + PKCE discovery & browser authorization for a Remote MCP server.
+pub async fn run_oauth_pkce_flow(
+    endpoint: &str,
+    open_browser: impl FnOnce(&str) -> AppResult<()>,
+) -> AppResult<OAuthTokenBundle> {
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .build()?;
+    let base_url = Url::parse(endpoint)
+        .map_err(|e| AppError::InvalidInput(format!("无效的 MCP 地址: {}", e)))?;
+    let origin = format!(
+        "{}://{}{}",
+        base_url.scheme(),
+        base_url.host_str().unwrap_or(""),
+        base_url.port().map(|p| format!(":{}", p)).unwrap_or_default()
+    );
+
+    // 1. Discover protected resource metadata (RFC 9728) -> authorization server metadata (RFC 8414)
+    let prm_url = format!("{}/.well-known/oauth-protected-resource", origin);
+    let auth_server_origin = match http.get(&prm_url).send().await {
+        Ok(r) if r.status().is_success() => {
+            let v: Value = r.json().await.unwrap_or(Value::Null);
+            v.get("authorization_servers")
+                .and_then(|a| a.as_array())
+                .and_then(|a| a.first())
+                .and_then(|s| s.as_str())
+                .map(|s| s.trim_end_matches('/').to_string())
+                .unwrap_or_else(|| origin.clone())
+        }
+        _ => origin.clone(),
+    };
+
+    let as_meta_url = format!(
+        "{}/.well-known/oauth-authorization-server",
+        auth_server_origin
+    );
+    let as_meta: Value = http
+        .get(&as_meta_url)
+        .send()
+        .await?
+        .error_for_status()
+        .map_err(|e| AppError::McpAuth(format!("OAuth 元数据发现失败: {}", e)))?
+        .json()
+        .await?;
+
+    let auth_endpoint = as_meta
+        .get("authorization_endpoint")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| AppError::McpAuth("OAuth 元数据缺少 authorization_endpoint".to_string()))?;
+    let token_endpoint = as_meta
+        .get("token_endpoint")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| AppError::McpAuth("OAuth 元数据缺少 token_endpoint".to_string()))?;
+    let reg_endpoint = as_meta
+        .get("registration_endpoint")
+        .and_then(|v| v.as_str());
+
+    // 2. Bind local loopback callback server
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let port = listener.local_addr()?.port();
+    let redirect_uri = format!("http://127.0.0.1:{}/callback", port);
+
+    // 3. Dynamic Client Registration (RFC 7591)
+    let client_id = if let Some(reg_url) = reg_endpoint {
+        let reg_resp: Value = http
+            .post(reg_url)
+            .json(&json!({
+                "client_name": "FullHouse Writer",
+                "redirect_uris": [redirect_uri],
+                "grant_types": ["authorization_code", "refresh_token"],
+                "response_types": ["code"],
+                "token_endpoint_auth_method": "none"
+            }))
+            .send()
+            .await?
+            .error_for_status()
+            .map_err(|e| AppError::McpAuth(format!("OAuth 动态客户端注册失败: {}", e)))?
+            .json()
+            .await?;
+        reg_resp
+            .get("client_id")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| AppError::McpAuth("动态客户端注册未返回 client_id".to_string()))?
+            .to_string()
+    } else {
+        return Err(AppError::McpAuth(
+            "服务器未提供动态注册端点，请使用 flomo 后台的 Token 连接方式。".to_string(),
+        ));
+    };
+
+    // 4. Generate PKCE verifier/challenge & state
+    let mut verifier_bytes = [0u8; 32];
+    rand::thread_rng().fill_bytes(&mut verifier_bytes);
+    let code_verifier = URL_SAFE_NO_PAD.encode(verifier_bytes);
+    let challenge_hash = Sha256::digest(code_verifier.as_bytes());
+    let code_challenge = URL_SAFE_NO_PAD.encode(challenge_hash);
+
+    let mut state_bytes = [0u8; 16];
+    rand::thread_rng().fill_bytes(&mut state_bytes);
+    let state = URL_SAFE_NO_PAD.encode(state_bytes);
+
+    let mut authorize_url = Url::parse(auth_endpoint)
+        .map_err(|e| AppError::McpAuth(format!("无效的授权 URL: {}", e)))?;
+    authorize_url
+        .query_pairs_mut()
+        .append_pair("response_type", "code")
+        .append_pair("client_id", &client_id)
+        .append_pair("redirect_uri", &redirect_uri)
+        .append_pair("code_challenge", &code_challenge)
+        .append_pair("code_challenge_method", "S256")
+        .append_pair("state", &state);
+
+    open_browser(authorize_url.as_str())?;
+
+    // 5. Wait up to 180s for callback
+    let (mut stream, _) = tokio::time::timeout(Duration::from_secs(180), listener.accept())
+        .await
+        .map_err(|_| AppError::McpAuth("等待浏览器 OAuth 授权超时（180秒）".to_string()))??;
+
+    let mut req_buf = vec![0u8; 4096];
+    let n = stream.read(&mut req_buf).await?;
+    let req_str = String::from_utf8_lossy(&req_buf[..n]);
+    let req_line = req_str.lines().next().unwrap_or("");
+    let path_and_query = req_line.split_whitespace().nth(1).unwrap_or("/");
+    let callback_url = Url::parse(&format!("http://127.0.0.1{}", path_and_query))
+        .map_err(|e| AppError::McpAuth(format!("解析回调 URL 失败: {}", e)))?;
+
+    let query_map: HashMap<String, String> = callback_url.query_pairs().into_owned().collect();
+
+    let html_done = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n<html><body style='font-family:sans-serif;background:#FAF8F4;color:#23211E;display:flex;align-items:center;justify-content:center;height:100vh'><div><h2>授权成功</h2><p>可以关闭此页面，返回 FullHouse 继续使用。</p></div></body></html>";
+    let _ = stream.write_all(html_done.as_bytes()).await;
+
+    if let Some(err) = query_map.get("error") {
+        return Err(AppError::McpAuth(format!("OAuth 授权被拒绝: {}", err)));
+    }
+    if query_map.get("state").map(String::as_str) != Some(state.as_str()) {
+        return Err(AppError::McpAuth("OAuth state 校验不匹配".to_string()));
+    }
+    let code = query_map
+        .get("code")
+        .ok_or_else(|| AppError::McpAuth("OAuth 回调缺少 code 参数".to_string()))?;
+
+    // 6. Exchange code for access token
+    let token_resp: Value = http
+        .post(token_endpoint)
+        .form(&[
+            ("grant_type", "authorization_code"),
+            ("code", code.as_str()),
+            ("redirect_uri", redirect_uri.as_str()),
+            ("client_id", client_id.as_str()),
+            ("code_verifier", code_verifier.as_str()),
+        ])
+        .send()
+        .await?
+        .error_for_status()
+        .map_err(|e| AppError::McpAuth(format!("OAuth Token 交换失败: {}", e)))?
+        .json()
+        .await?;
+
+    let access_token = token_resp
+        .get("access_token")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| AppError::McpAuth("Token 响应缺少 access_token".to_string()))?
+        .to_string();
+
+    let refresh_token = token_resp
+        .get("refresh_token")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let expires_at_unix = token_resp
+        .get("expires_in")
+        .and_then(|v| v.as_i64())
+        .map(|secs| chrono::Utc::now().timestamp() + secs);
+
+    Ok(OAuthTokenBundle {
+        access_token,
+        refresh_token,
+        expires_at_unix,
+        token_endpoint: token_endpoint.to_string(),
+        client_id,
+    })
+}
+
+/// Refresh an expired OAuth 2.1 access token using the stored refresh token.
+pub async fn refresh_oauth_token(
+    token_endpoint: &str,
+    client_id: &str,
+    refresh_token: &str,
+) -> AppResult<OAuthTokenBundle> {
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .build()?;
+
+    let token_resp: Value = http
+        .post(token_endpoint)
+        .form(&[
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh_token),
+            ("client_id", client_id),
+        ])
+        .send()
+        .await?
+        .error_for_status()
+        .map_err(|e| AppError::McpAuth(format!("OAuth Token 刷新失败，请重新授权: {}", e)))?
+        .json()
+        .await?;
+
+    let access_token = token_resp
+        .get("access_token")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| AppError::McpAuth("刷新响应缺少 access_token".to_string()))?
+        .to_string();
+
+    let next_refresh = token_resp
+        .get("refresh_token")
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| Some(refresh_token.to_string()));
+
+    let expires_at_unix = token_resp
+        .get("expires_in")
+        .and_then(|v| v.as_i64())
+        .map(|secs| chrono::Utc::now().timestamp() + secs);
+
+    Ok(OAuthTokenBundle {
+        access_token,
+        refresh_token: next_refresh,
+        expires_at_unix,
+        token_endpoint: token_endpoint.to_string(),
+        client_id: client_id.to_string(),
+    })
+}

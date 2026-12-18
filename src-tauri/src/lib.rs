@@ -1,0 +1,560 @@
+mod error;
+mod flomo;
+mod pandoc;
+mod workspace;
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_opener::OpenerExt;
+
+use crate::error::{AppError, AppResult};
+use crate::flomo::db::{FlomoDb, FlomoMemo, FlomoStats, FlomoTagCount};
+use crate::flomo::importer::{import_flomo_file, ImportSummary};
+use crate::flomo::mcp_client::{
+    load_refresh_token_secure, load_token_secure, refresh_oauth_token, run_oauth_pkce_flow,
+    save_refresh_token_secure, save_token_secure, McpConnectionTestResult, OAuthTokenBundle,
+    DEFAULT_FLOMO_MCP_URL,
+};
+use crate::flomo::sync::{
+    reconcile_deleted_memos, sync_flomo_incremental, test_mcp_connection, FlomoReconcileSummary,
+    FlomoSyncSummary,
+};
+use crate::pandoc::{detect_pandoc_env, export_with_pandoc, PandocEnvInfo, PandocExportRequest, PandocExportResult};
+use crate::workspace::{
+    create_file, create_folder, delete_entry, open_workspace, read_document, rename_entry,
+    write_document_atomic, DocumentPayload, SaveResult, WorkspaceSnapshot,
+};
+
+struct AppState {
+    db: Mutex<FlomoDb>,
+    assets_dir: PathBuf,
+    watcher: Mutex<Option<RecommendedWatcher>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FlomoMcpConfig {
+    endpoint: String,
+    has_token: bool,
+    fallback_days: i64,
+}
+
+#[tauri::command]
+fn cmd_open_workspace(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> AppResult<WorkspaceSnapshot> {
+    let snapshot = open_workspace(&path)?;
+    if let Ok(db) = state.db.lock() {
+        let _ = db.set_setting("last_workspace", &snapshot.root_path);
+    }
+
+    // Start watching workspace for external changes
+    let app_clone = app.clone();
+    let root_for_watch = PathBuf::from(&snapshot.root_path);
+    if let Ok(mut watcher) = notify::recommended_watcher(move |res: Result<Event, notify::Error>| {
+        if let Ok(ev) = res {
+            if !ev.kind.is_access() {
+                let _ = app_clone.emit("workspace:changed", ());
+            }
+        }
+    }) {
+        if watcher
+            .watch(&root_for_watch, RecursiveMode::Recursive)
+            .is_ok()
+        {
+            if let Ok(mut guard) = state.watcher.lock() {
+                *guard = Some(watcher);
+            }
+        }
+    }
+
+    Ok(snapshot)
+}
+
+#[tauri::command]
+fn cmd_read_document(path: String) -> AppResult<DocumentPayload> {
+    read_document(&path)
+}
+
+#[tauri::command]
+fn cmd_write_document(path: String, content: String) -> AppResult<SaveResult> {
+    write_document_atomic(&path, &content)
+}
+
+#[tauri::command]
+fn cmd_create_file(parent_dir: String, name: String) -> AppResult<DocumentPayload> {
+    create_file(&parent_dir, &name)
+}
+
+#[tauri::command]
+fn cmd_create_folder(parent_dir: String, name: String) -> AppResult<String> {
+    create_folder(&parent_dir, &name)
+}
+
+#[tauri::command]
+fn cmd_rename_entry(old_path: String, new_name: String) -> AppResult<String> {
+    rename_entry(&old_path, &new_name)
+}
+
+#[tauri::command]
+fn cmd_delete_entry(path: String) -> AppResult<()> {
+    delete_entry(&path)
+}
+
+#[tauri::command]
+fn cmd_get_settings(state: State<'_, AppState>) -> AppResult<BTreeMap<String, String>> {
+    let db = state
+        .db
+        .lock()
+        .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+    db.get_all_settings()
+}
+
+#[tauri::command]
+fn cmd_set_setting(state: State<'_, AppState>, key: String, value: String) -> AppResult<()> {
+    let db = state
+        .db
+        .lock()
+        .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+    db.set_setting(&key, &value)
+}
+
+#[tauri::command]
+fn cmd_detect_pandoc(custom_path: Option<String>) -> PandocEnvInfo {
+    detect_pandoc_env(custom_path.as_deref())
+}
+
+#[tauri::command]
+async fn cmd_export_pandoc(req: PandocExportRequest) -> AppResult<PandocExportResult> {
+    tokio::task::spawn_blocking(move || export_with_pandoc(&req))
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?
+}
+
+#[tauri::command]
+fn cmd_flomo_import_file(
+    state: State<'_, AppState>,
+    file_path: String,
+) -> AppResult<ImportSummary> {
+    let mut db = state
+        .db
+        .lock()
+        .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+    import_flomo_file(&mut db, &PathBuf::from(file_path), &state.assets_dir)
+}
+
+#[tauri::command]
+fn cmd_flomo_query_memos(
+    state: State<'_, AppState>,
+    query: Option<String>,
+    tag: Option<String>,
+    limit: Option<usize>,
+    offset: Option<usize>,
+) -> AppResult<Vec<FlomoMemo>> {
+    let db = state
+        .db
+        .lock()
+        .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+    db.query_memos(
+        query.as_deref(),
+        tag.as_deref(),
+        limit.unwrap_or(60),
+        offset.unwrap_or(0),
+    )
+}
+
+#[tauri::command]
+fn cmd_flomo_list_tags(state: State<'_, AppState>) -> AppResult<Vec<FlomoTagCount>> {
+    let db = state
+        .db
+        .lock()
+        .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+    db.list_tags()
+}
+
+#[tauri::command]
+fn cmd_flomo_get_stats(state: State<'_, AppState>) -> AppResult<FlomoStats> {
+    let db = state
+        .db
+        .lock()
+        .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+    db.get_stats()
+}
+
+fn load_effective_token(db: &FlomoDb) -> Option<String> {
+    load_token_secure().or_else(|| {
+        db.get_setting("flomo_mcp_token_fallback")
+            .ok()
+            .flatten()
+            .filter(|s| !s.trim().is_empty())
+    })
+}
+
+fn save_effective_token(db: &FlomoDb, token: &str) -> AppResult<()> {
+    let trimmed = token.trim();
+    if trimmed.is_empty() {
+        let _ = save_token_secure("");
+        db.set_setting("flomo_mcp_token_fallback", "")?;
+        return Ok(());
+    }
+    if save_token_secure(trimmed).is_err() {
+        db.set_setting("flomo_mcp_token_fallback", trimmed)?;
+    } else {
+        // Clear fallback only after verified native keyring persistence
+        let _ = db.set_setting("flomo_mcp_token_fallback", "");
+    }
+    Ok(())
+}
+
+fn load_effective_refresh_token(db: &FlomoDb) -> Option<String> {
+    load_refresh_token_secure().or_else(|| {
+        db.get_setting("flomo_oauth_refresh_token_fallback")
+            .ok()
+            .flatten()
+            .filter(|s| !s.trim().is_empty())
+    })
+}
+
+fn save_effective_refresh_token(db: &FlomoDb, token: &str) -> AppResult<()> {
+    let trimmed = token.trim();
+    if trimmed.is_empty() {
+        let _ = save_refresh_token_secure("");
+        db.set_setting("flomo_oauth_refresh_token_fallback", "")?;
+        return Ok(());
+    }
+    if save_refresh_token_secure(trimmed).is_err() {
+        db.set_setting("flomo_oauth_refresh_token_fallback", trimmed)?;
+    } else {
+        let _ = db.set_setting("flomo_oauth_refresh_token_fallback", "");
+    }
+    Ok(())
+}
+
+fn save_oauth_bundle(db: &FlomoDb, bundle: &OAuthTokenBundle) -> AppResult<()> {
+    save_effective_token(db, &bundle.access_token)?;
+    if let Some(rt) = &bundle.refresh_token {
+        save_effective_refresh_token(db, rt)?;
+    }
+    db.set_setting("flomo_oauth_token_endpoint", &bundle.token_endpoint)?;
+    db.set_setting("flomo_oauth_client_id", &bundle.client_id)?;
+    if let Some(exp) = bundle.expires_at_unix {
+        db.set_setting("flomo_oauth_expires_at", &exp.to_string())?;
+    } else {
+        db.set_setting("flomo_oauth_expires_at", "")?;
+    }
+    Ok(())
+}
+
+fn clear_oauth_metadata(db: &FlomoDb) -> AppResult<()> {
+    save_effective_refresh_token(db, "")?;
+    db.set_setting("flomo_oauth_token_endpoint", "")?;
+    db.set_setting("flomo_oauth_client_id", "")?;
+    db.set_setting("flomo_oauth_expires_at", "")?;
+    Ok(())
+}
+
+/// Return a valid bearer token, automatically refreshing via OAuth refresh_token if expired.
+async fn resolve_valid_token(state: &State<'_, AppState>) -> AppResult<Option<String>> {
+    let (current_token, refresh_info) = {
+        let db = state
+            .db
+            .lock()
+            .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+        let tok = load_effective_token(&db);
+        let expires_at = db
+            .get_setting("flomo_oauth_expires_at")
+            .ok()
+            .flatten()
+            .and_then(|s| s.parse::<i64>().ok());
+        let needs_refresh = expires_at
+            .map(|exp| chrono::Utc::now().timestamp() >= exp - 60)
+            .unwrap_or(false);
+        let info = if needs_refresh {
+            let te = db
+                .get_setting("flomo_oauth_token_endpoint")
+                .ok()
+                .flatten()
+                .filter(|s| !s.is_empty());
+            let cid = db
+                .get_setting("flomo_oauth_client_id")
+                .ok()
+                .flatten()
+                .filter(|s| !s.is_empty());
+            let rt = load_effective_refresh_token(&db);
+            match (te, cid, rt) {
+                (Some(t), Some(c), Some(r)) => Some((t, c, r)),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        (tok, info)
+    };
+
+    if let Some((token_endpoint, client_id, refresh_token)) = refresh_info {
+        if let Ok(bundle) = refresh_oauth_token(&token_endpoint, &client_id, &refresh_token).await {
+            let db = state
+                .db
+                .lock()
+                .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+            save_oauth_bundle(&db, &bundle)?;
+            return Ok(Some(bundle.access_token));
+        }
+    }
+
+    Ok(current_token)
+}
+
+#[tauri::command]
+fn cmd_flomo_get_mcp_config(state: State<'_, AppState>) -> AppResult<FlomoMcpConfig> {
+    let db = state
+        .db
+        .lock()
+        .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+    let endpoint = db
+        .get_setting("flomo_mcp_endpoint")?
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| DEFAULT_FLOMO_MCP_URL.to_string());
+    let fallback_days = db
+        .get_setting("flomo_mcp_fallback_days")?
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(30);
+    let has_token = load_effective_token(&db).is_some();
+    Ok(FlomoMcpConfig {
+        endpoint,
+        has_token,
+        fallback_days,
+    })
+}
+
+#[tauri::command]
+fn cmd_flomo_save_mcp_config(
+    state: State<'_, AppState>,
+    endpoint: String,
+    token: Option<String>,
+    fallback_days: Option<i64>,
+) -> AppResult<FlomoMcpConfig> {
+    let db = state
+        .db
+        .lock()
+        .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+    let clean_ep = if endpoint.trim().is_empty() {
+        DEFAULT_FLOMO_MCP_URL.to_string()
+    } else {
+        endpoint.trim().to_string()
+    };
+    db.set_setting("flomo_mcp_endpoint", &clean_ep)?;
+    if let Some(days) = fallback_days {
+        db.set_setting("flomo_mcp_fallback_days", &days.clamp(1, 3650).to_string())?;
+    }
+    if let Some(tok) = token {
+        save_effective_token(&db, &tok)?;
+        // Manual token overrides previous OAuth refresh metadata
+        let _ = clear_oauth_metadata(&db);
+    }
+    let has_token = load_effective_token(&db).is_some();
+    let days = db
+        .get_setting("flomo_mcp_fallback_days")?
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(30);
+    Ok(FlomoMcpConfig {
+        endpoint: clean_ep,
+        has_token,
+        fallback_days: days,
+    })
+}
+
+#[tauri::command]
+async fn cmd_flomo_test_mcp(
+    state: State<'_, AppState>,
+    endpoint: Option<String>,
+    token: Option<String>,
+) -> AppResult<McpConnectionTestResult> {
+    let ep = {
+        let db = state
+            .db
+            .lock()
+            .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+        endpoint
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| db.get_setting("flomo_mcp_endpoint").ok().flatten())
+            .unwrap_or_else(|| DEFAULT_FLOMO_MCP_URL.to_string())
+    };
+    let effective_token = match token.filter(|s| !s.trim().is_empty()) {
+        Some(t) => Some(t),
+        None => resolve_valid_token(&state).await?,
+    };
+    test_mcp_connection(&ep, effective_token).await
+}
+
+#[tauri::command]
+async fn cmd_flomo_oauth_login(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    endpoint: Option<String>,
+) -> AppResult<FlomoMcpConfig> {
+    let ep = {
+        let db = state
+            .db
+            .lock()
+            .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+        endpoint
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| db.get_setting("flomo_mcp_endpoint").ok().flatten())
+            .unwrap_or_else(|| DEFAULT_FLOMO_MCP_URL.to_string())
+    };
+
+    let app_opener = app.clone();
+    let bundle = run_oauth_pkce_flow(&ep, move |auth_url| {
+        app_opener
+            .opener()
+            .open_url(auth_url, None::<&str>)
+            .map_err(|e| AppError::McpAuth(format!("无法打开浏览器完成 OAuth 授权: {}", e)))
+    })
+    .await?;
+
+    let db = state
+        .db
+        .lock()
+        .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+    db.set_setting("flomo_mcp_endpoint", &ep)?;
+    save_oauth_bundle(&db, &bundle)?;
+    let has_token = load_effective_token(&db).is_some();
+    let fallback_days = db
+        .get_setting("flomo_mcp_fallback_days")?
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(30);
+    Ok(FlomoMcpConfig {
+        endpoint: ep,
+        has_token,
+        fallback_days,
+    })
+}
+
+#[tauri::command]
+async fn cmd_flomo_sync_incremental(
+    state: State<'_, AppState>,
+) -> AppResult<FlomoSyncSummary> {
+    let (ep, days) = {
+        let db = state
+            .db
+            .lock()
+            .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+        let ep = db
+            .get_setting("flomo_mcp_endpoint")?
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_FLOMO_MCP_URL.to_string());
+        let days = db
+            .get_setting("flomo_mcp_fallback_days")?
+            .and_then(|s| s.parse::<i64>().ok())
+            .unwrap_or(30);
+        (ep, days)
+    };
+
+    let tok = resolve_valid_token(&state).await?;
+
+    // Perform network + DB sync; open a short-lived DB handle on the same SQLite WAL file
+    let db_path = state.assets_dir.parent().unwrap().join("fullhouse.db");
+    let mut local_db = FlomoDb::open(&db_path)?;
+    sync_flomo_incremental(&mut local_db, &ep, tok, days).await
+}
+
+#[tauri::command]
+fn cmd_flomo_delete_local_memo(state: State<'_, AppState>, id: String) -> AppResult<bool> {
+    let mut db = state
+        .db
+        .lock()
+        .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+    db.delete_memo_by_id(&id)
+}
+
+#[tauri::command]
+async fn cmd_flomo_reconcile_deleted(
+    state: State<'_, AppState>,
+) -> AppResult<FlomoReconcileSummary> {
+    let ep = {
+        let db = state
+            .db
+            .lock()
+            .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+        db.get_setting("flomo_mcp_endpoint")?
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_FLOMO_MCP_URL.to_string())
+    };
+    let tok = resolve_valid_token(&state).await?;
+    let db_path = state.assets_dir.parent().unwrap().join("fullhouse.db");
+    let mut local_db = FlomoDb::open(&db_path)?;
+    reconcile_deleted_memos(&mut local_db, &ep, tok).await
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tracing_subscriber::fmt()
+        .with_env_filter("fullhouse_lib=info,warn")
+        .init();
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            // Portable mode: if a `data/` directory exists alongside the executable, store DB & assets there
+            let portable_dir = std::env::current_exe()
+                .ok()
+                .and_then(|p| p.parent().map(|d| d.join("data")))
+                .filter(|d| d.is_dir());
+            let app_data = match portable_dir {
+                Some(dir) => dir,
+                None => app
+                    .path()
+                    .app_data_dir()
+                    .expect("failed to resolve app_data_dir"),
+            };
+            std::fs::create_dir_all(&app_data)?;
+            let db_path = app_data.join("fullhouse.db");
+            let assets_dir = app_data.join("flomo_assets");
+            std::fs::create_dir_all(&assets_dir)?;
+
+            let db = FlomoDb::open(&db_path)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+
+            app.manage(AppState {
+                db: Mutex::new(db),
+                assets_dir,
+                watcher: Mutex::new(None),
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            cmd_open_workspace,
+            cmd_read_document,
+            cmd_write_document,
+            cmd_create_file,
+            cmd_create_folder,
+            cmd_rename_entry,
+            cmd_delete_entry,
+            cmd_get_settings,
+            cmd_set_setting,
+            cmd_detect_pandoc,
+            cmd_export_pandoc,
+            cmd_flomo_import_file,
+            cmd_flomo_query_memos,
+            cmd_flomo_list_tags,
+            cmd_flomo_get_stats,
+            cmd_flomo_get_mcp_config,
+            cmd_flomo_save_mcp_config,
+            cmd_flomo_test_mcp,
+            cmd_flomo_oauth_login,
+            cmd_flomo_sync_incremental,
+            cmd_flomo_delete_local_memo,
+            cmd_flomo_reconcile_deleted,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running FullHouse Tauri application");
+}

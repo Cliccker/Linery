@@ -1,0 +1,134 @@
+export interface FileTreeNode {
+  name: string;
+  path: string;
+  isDir: boolean;
+  children: FileTreeNode[] | null;
+}
+
+export interface WorkspaceSnapshot {
+  rootPath: string;
+  rootName: string;
+  tree: FileTreeNode[];
+}
+
+export interface DocumentPayload {
+  path: string;
+  name: string;
+  content: string;
+  modifiedMs: number;
+}
+
+export interface SaveResult {
+  path: string;
+  modifiedMs: number;
+  bytes: number;
+}
+
+export interface PandocEnvInfo {
+  available: boolean;
+  path: string | null;
+  version: string | null;
+  pdfEngines: string[];
+}
+
+export interface PandocExportRequest {
+  content: string;
+  sourcePath: string | null;
+  outputPath: string;
+  format: string;
+  toc: boolean;
+  numberSections: boolean;
+  embedPaperCss: boolean;
+  pdfEngine: string | null;
+  referenceDoc: string | null;
+  extraArgs: string | null;
+  pandocPath: string | null;
+}
+
+export interface PandocExportResult {
+  outputPath: string;
+  format: string;
+  stdout: string;
+  warnings: string;
+}
+
+export interface FlomoAttachment {
+  kind: string;
+  localPath: string | null;
+  url: string | null;
+  name: string | null;
+}
+
+export interface FlomoMemo {
+  id: string;
+  flomoSlug: string | null;
+  contentHtml: string;
+  contentMd: string;
+  contentPlain: string;
+  createdAt: string;
+  updatedAt: string;
+  source: string;
+  tags: string[];
+  attachments: FlomoAttachment[];
+}
+
+export interface FlomoTagCount {
+  tag: string;
+  count: number;
+}
+
+export interface FlomoStats {
+  totalMemos: number;
+  totalTags: number;
+  lastSyncedAt: string | null;
+  latestMemoAt: string | null;
+}
+
+export interface ImportSummary {
+  totalParsed: number;
+  inserted: number;
+  updated: number;
+  skipped: number;
+  attachmentsCopied: number;
+}
+
+export interface FlomoMcpConfig {
+  endpoint: string;
+  hasToken: boolean;
+  fallbackDays: number;
+}
+
+export interface McpToolInfo {
+  name: string;
+  description: string | null;
+  inputSchema: unknown;
+}
+
+export interface McpConnectionTestResult {
+  connected: boolean;
+  endpoint: string;
+  serverName: string | null;
+  serverVersion: string | null;
+  tools: McpToolInfo[];
+}
+
+export interface FlomoSyncSummary {
+  fetched: number;
+  inserted: number;
+  updated: number;
+  skipped: number;
+  lastSyncedAt: string;
+  discoveredTools: string[];
+  usedTool: string;
+}
+
+export interface OutlineItem {
+  id: string;
+  level: number;
+  text: string;
+  line: number;
+}
+
+export type EditorMode = 'wysiwyg' | 'source';
+export type ThemePreference = 'system' | 'light' | 'dark';
+export type FontPreset = 'serif' | 'sans';

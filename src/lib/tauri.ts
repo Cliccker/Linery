@@ -1,0 +1,93 @@
+import { invoke } from '@tauri-apps/api/core';
+import type {
+  DocumentPayload,
+  FlomoMcpConfig,
+  FlomoMemo,
+  FlomoStats,
+  FlomoSyncSummary,
+  FlomoTagCount,
+  ImportSummary,
+  McpConnectionTestResult,
+  PandocEnvInfo,
+  PandocExportRequest,
+  PandocExportResult,
+  SaveResult,
+  WorkspaceSnapshot,
+} from '../types';
+
+export function extractErrorMessage(err: unknown): string {
+  if (typeof err === 'string') return err;
+  if (err && typeof err === 'object') {
+    const e = err as { message?: unknown; code?: unknown };
+    if (typeof e.message === 'string') return e.message;
+  }
+  return '发生未知错误';
+}
+
+export const api = {
+  openWorkspace: (path: string) =>
+    invoke<WorkspaceSnapshot>('cmd_open_workspace', { path }),
+  readDocument: (path: string) =>
+    invoke<DocumentPayload>('cmd_read_document', { path }),
+  writeDocument: (path: string, content: string) =>
+    invoke<SaveResult>('cmd_write_document', { path, content }),
+  createFile: (parentDir: string, name: string) =>
+    invoke<DocumentPayload>('cmd_create_file', { parentDir, name }),
+  createFolder: (parentDir: string, name: string) =>
+    invoke<string>('cmd_create_folder', { parentDir, name }),
+  renameEntry: (oldPath: string, newName: string) =>
+    invoke<string>('cmd_rename_entry', { oldPath, newName }),
+  deleteEntry: (path: string) => invoke<void>('cmd_delete_entry', { path }),
+
+  getSettings: () => invoke<Record<string, string>>('cmd_get_settings'),
+  setSetting: (key: string, value: string) =>
+    invoke<void>('cmd_set_setting', { key, value }),
+
+  detectPandoc: (customPath?: string | null) =>
+    invoke<PandocEnvInfo>('cmd_detect_pandoc', { customPath: customPath || null }),
+  exportPandoc: (req: PandocExportRequest) =>
+    invoke<PandocExportResult>('cmd_export_pandoc', { req }),
+
+  flomoImportFile: (filePath: string) =>
+    invoke<ImportSummary>('cmd_flomo_import_file', { filePath }),
+  flomoQueryMemos: (params: {
+    query?: string;
+    tag?: string | null;
+    limit?: number;
+    offset?: number;
+  }) =>
+    invoke<FlomoMemo[]>('cmd_flomo_query_memos', {
+      query: params.query || null,
+      tag: params.tag || null,
+      limit: params.limit ?? 80,
+      offset: params.offset ?? 0,
+    }),
+  flomoListTags: () => invoke<FlomoTagCount[]>('cmd_flomo_list_tags'),
+  flomoGetStats: () => invoke<FlomoStats>('cmd_flomo_get_stats'),
+  flomoGetMcpConfig: () => invoke<FlomoMcpConfig>('cmd_flomo_get_mcp_config'),
+  flomoSaveMcpConfig: (params: {
+    endpoint: string;
+    token?: string | null;
+    fallbackDays?: number;
+  }) =>
+    invoke<FlomoMcpConfig>('cmd_flomo_save_mcp_config', {
+      endpoint: params.endpoint,
+      token: params.token ?? null,
+      fallbackDays: params.fallbackDays ?? null,
+    }),
+  flomoTestMcp: (endpoint?: string, token?: string) =>
+    invoke<McpConnectionTestResult>('cmd_flomo_test_mcp', {
+      endpoint: endpoint || null,
+      token: token || null,
+    }),
+  flomoOAuthLogin: (endpoint?: string) =>
+    invoke<FlomoMcpConfig>('cmd_flomo_oauth_login', {
+      endpoint: endpoint || null,
+    }),
+  flomoSyncIncremental: () =>
+    invoke<FlomoSyncSummary>('cmd_flomo_sync_incremental'),
+  flomoDeleteLocalMemo: (id: string) =>
+    invoke<boolean>('cmd_flomo_delete_local_memo', { id }),
+  flomoReconcileDeleted: () =>
+    invoke<{ checked: number; removed: number }>('cmd_flomo_reconcile_deleted'),
+};

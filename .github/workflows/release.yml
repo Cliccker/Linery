@@ -1,0 +1,102 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-tauri:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            args: ''
+          - platform: macos-latest
+            args: '--target aarch64-apple-darwin'
+          - platform: ubuntu-22.04
+            args: ''
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin' || '' }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install Linux system dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libsecret-1-dev \
+            pkg-config
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build and publish Tauri installers
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: 'FullHouse ${{ github.ref_name }}'
+          releaseBody: 'FullHouse ${{ github.ref_name }} 自动构建发布：包含各平台安装包与 Windows 绿色便携版（`*_portable.zip`）。'
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }}
+
+      - name: Build and upload Windows portable ZIP
+        if: matrix.platform == 'windows-latest' && startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $portableDir = "FullHouse_${tag}_x64_portable"
+          $dataDir = Join-Path $portableDir "data"
+          $zipName = "${portableDir}.zip"
+
+          New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+          Copy-Item "src-tauri\target\release\fullhouse.exe" (Join-Path $portableDir "FullHouse.exe")
+          Set-Content -Encoding UTF8 -Path (Join-Path $dataDir ".keep") -Value "Portable data directory for FullHouse"
+          Set-Content -Encoding UTF8 -Path (Join-Path $portableDir "README.txt") -Value @"
+          FullHouse ${tag} Portable
+          =========================
+          1. Run FullHouse.exe directly without installation.
+          2. Local SQLite database and flomo assets are stored inside the sibling data\ folder.
+          3. For Pandoc export, ensure pandoc is installed in PATH or configured in the Export dialog.
+          "@
+
+          Compress-Archive -Path $portableDir -DestinationPath $zipName -CompressionLevel Optimal
+          gh release upload "$tag" "$zipName" --clobber

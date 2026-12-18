@@ -1,0 +1,621 @@
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::error::AppResult;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlomoAttachment {
+    pub kind: String, // "image" | "audio" | "file"
+    pub local_path: Option<String>,
+    pub url: Option<String>,
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlomoMemo {
+    pub id: String,
+    pub flomo_slug: Option<String>,
+    pub content_html: String,
+    pub content_md: String,
+    pub content_plain: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub source: String,
+    pub tags: Vec<String>,
+    pub attachments: Vec<FlomoAttachment>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlomoMemoInput {
+    pub flomo_slug: Option<String>,
+    pub content_html: String,
+    pub content_md: String,
+    pub content_plain: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub source: String,
+    pub tags: Vec<String>,
+    pub attachments: Vec<FlomoAttachment>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlomoTagCount {
+    pub tag: String,
+    pub count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlomoStats {
+    pub total_memos: usize,
+    pub total_tags: usize,
+    pub last_synced_at: Option<String>,
+    pub latest_memo_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UpsertOutcome {
+    Inserted,
+    Updated,
+    Skipped,
+}
+
+pub fn compute_content_hash(created_at: &str, content_plain: &str) -> String {
+    let normalized_time = created_at.trim();
+    let normalized_text: String = content_plain
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut hasher = Sha256::new();
+    hasher.update(normalized_time.as_bytes());
+    hasher.update(b"\n");
+    hasher.update(normalized_text.as_bytes());
+    hex::encode(hasher.finalize())
+}
+
+pub struct FlomoDb {
+    conn: Connection,
+}
+
+impl FlomoDb {
+    pub fn open(path: &Path) -> AppResult<Self> {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let conn = Connection::open(path)?;
+        let db = Self { conn };
+        db.init_schema()?;
+        Ok(db)
+    }
+
+    #[cfg(test)]
+    pub fn open_in_memory() -> AppResult<Self> {
+        let conn = Connection::open_in_memory()?;
+        let db = Self { conn };
+        db.init_schema()?;
+        Ok(db)
+    }
+
+    fn init_schema(&self) -> AppResult<()> {
+        self.conn.execute_batch(
+            r#"
+            PRAGMA journal_mode = WAL;
+            PRAGMA foreign_keys = ON;
+
+            CREATE TABLE IF NOT EXISTS flomo_memos (
+                id TEXT PRIMARY KEY,
+                flomo_slug TEXT UNIQUE,
+                content_hash TEXT NOT NULL,
+                content_html TEXT NOT NULL,
+                content_md TEXT NOT NULL,
+                content_plain TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                source TEXT NOT NULL,
+                attachments_json TEXT NOT NULL DEFAULT '[]',
+                is_deleted INTEGER NOT NULL DEFAULT 0
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_flomo_memos_created_at ON flomo_memos(created_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_flomo_memos_content_hash ON flomo_memos(content_hash);
+
+            CREATE TABLE IF NOT EXISTS flomo_memo_tags (
+                memo_id TEXT NOT NULL,
+                tag TEXT NOT NULL,
+                PRIMARY KEY (memo_id, tag),
+                FOREIGN KEY (memo_id) REFERENCES flomo_memos(id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_flomo_memo_tags_tag ON flomo_memo_tags(tag);
+
+            CREATE VIRTUAL TABLE IF NOT EXISTS flomo_memos_fts USING fts5(
+                memo_id UNINDEXED,
+                content_plain,
+                tags_text,
+                tokenize = 'trigram'
+            );
+
+            CREATE TABLE IF NOT EXISTS flomo_sync_state (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS app_settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+            "#,
+        )?;
+        Ok(())
+    }
+
+    pub fn upsert_memo(&self, input: &FlomoMemoInput) -> AppResult<UpsertOutcome> {
+        let content_hash = compute_content_hash(&input.created_at, &input.content_plain);
+        let attachments_json = serde_json::to_string(&input.attachments)?;
+
+        // 1. Try match by flomo_slug first
+        let existing_by_slug: Option<(String, String, String)> = if let Some(slug) = &input.flomo_slug {
+            self.conn
+                .query_row(
+                    "SELECT id, content_hash, updated_at FROM flomo_memos WHERE flomo_slug = ?1",
+                    params![slug],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?
+        } else {
+            None
+        };
+
+        // 2. Fallback: match by content_hash so ZIP import & MCP sync merge cleanly without duplication
+        let existing = match existing_by_slug {
+            Some(row) => Some(row),
+            None => self
+                .conn
+                .query_row(
+                    "SELECT id, content_hash, updated_at FROM flomo_memos WHERE content_hash = ?1",
+                    params![&content_hash],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?,
+        };
+
+        let tags_joined = input.tags.join(" ");
+
+        if let Some((existing_id, existing_hash, existing_updated)) = existing {
+            let needs_slug_backfill = input.flomo_slug.is_some();
+            if existing_hash == content_hash
+                && existing_updated >= input.updated_at
+                && !needs_slug_backfill
+            {
+                return Ok(UpsertOutcome::Skipped);
+            }
+
+            self.conn.execute(
+                r#"
+                UPDATE flomo_memos
+                SET flomo_slug = COALESCE(?1, flomo_slug),
+                    content_hash = ?2,
+                    content_html = ?3,
+                    content_md = ?4,
+                    content_plain = ?5,
+                    updated_at = ?6,
+                    attachments_json = CASE WHEN ?7 = '[]' THEN attachments_json ELSE ?7 END,
+                    is_deleted = 0
+                WHERE id = ?8
+                "#,
+                params![
+                    input.flomo_slug,
+                    content_hash,
+                    input.content_html,
+                    input.content_md,
+                    input.content_plain,
+                    input.updated_at,
+                    attachments_json,
+                    existing_id
+                ],
+            )?;
+
+            self.replace_tags_and_fts(&existing_id, &input.tags, &input.content_plain, &tags_joined)?;
+            return Ok(UpsertOutcome::Updated);
+        }
+
+        let new_id = input
+            .flomo_slug
+            .clone()
+            .unwrap_or_else(|| format!("zip_{}", &content_hash[..24]));
+
+        self.conn.execute(
+            r#"
+            INSERT INTO flomo_memos (
+                id, flomo_slug, content_hash, content_html, content_md, content_plain,
+                created_at, updated_at, source, attachments_json, is_deleted
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0)
+            "#,
+            params![
+                new_id,
+                input.flomo_slug,
+                content_hash,
+                input.content_html,
+                input.content_md,
+                input.content_plain,
+                input.created_at,
+                input.updated_at,
+                input.source,
+                attachments_json
+            ],
+        )?;
+
+        self.replace_tags_and_fts(&new_id, &input.tags, &input.content_plain, &tags_joined)?;
+        Ok(UpsertOutcome::Inserted)
+    }
+
+    pub fn upsert_batch(&mut self, inputs: &[FlomoMemoInput]) -> AppResult<(usize, usize, usize)> {
+        let tx = self.conn.unchecked_transaction()?;
+        let mut inserted = 0;
+        let mut updated = 0;
+        let mut skipped = 0;
+
+        for input in inputs {
+            match self.upsert_memo(input)? {
+                UpsertOutcome::Inserted => inserted += 1,
+                UpsertOutcome::Updated => updated += 1,
+                UpsertOutcome::Skipped => skipped += 1,
+            }
+        }
+        tx.commit()?;
+        Ok((inserted, updated, skipped))
+    }
+
+    pub fn mark_deleted_by_slugs(&mut self, slugs: &[String]) -> AppResult<usize> {
+        if slugs.is_empty() {
+            return Ok(0);
+        }
+        let tx = self.conn.unchecked_transaction()?;
+        let mut count = 0usize;
+        for slug in slugs {
+            let memo_id: Option<String> = self
+                .conn
+                .query_row(
+                    "SELECT id FROM flomo_memos WHERE flomo_slug = ?1 OR id = ?1",
+                    params![slug],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            if let Some(id) = memo_id {
+                self.conn.execute(
+                    "UPDATE flomo_memos SET is_deleted = 1 WHERE id = ?1",
+                    params![&id],
+                )?;
+                self.conn.execute(
+                    "DELETE FROM flomo_memos_fts WHERE memo_id = ?1",
+                    params![&id],
+                )?;
+                count += 1;
+            }
+        }
+        tx.commit()?;
+        Ok(count)
+    }
+
+    pub fn delete_memo_by_id(&mut self, id: &str) -> AppResult<bool> {
+        let affected = self.conn.execute(
+            "UPDATE flomo_memos SET is_deleted = 1 WHERE id = ?1",
+            params![id],
+        )?;
+        self.conn.execute(
+            "DELETE FROM flomo_memos_fts WHERE memo_id = ?1",
+            params![id],
+        )?;
+        Ok(affected > 0)
+    }
+
+    pub fn list_active_slugs(&self) -> AppResult<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT flomo_slug FROM flomo_memos WHERE is_deleted = 0 AND flomo_slug IS NOT NULL AND flomo_slug != ''",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        let mut slugs = Vec::new();
+        for row in rows {
+            slugs.push(row?);
+        }
+        Ok(slugs)
+    }
+
+    fn replace_tags_and_fts(
+        &self,
+        memo_id: &str,
+        tags: &[String],
+        content_plain: &str,
+        tags_text: &str,
+    ) -> AppResult<()> {
+        self.conn.execute(
+            "DELETE FROM flomo_memo_tags WHERE memo_id = ?1",
+            params![memo_id],
+        )?;
+        for tag in tags {
+            let clean = tag.trim().trim_start_matches('#');
+            if !clean.is_empty() {
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO flomo_memo_tags (memo_id, tag) VALUES (?1, ?2)",
+                    params![memo_id, clean],
+                )?;
+            }
+        }
+        self.conn.execute(
+            "DELETE FROM flomo_memos_fts WHERE memo_id = ?1",
+            params![memo_id],
+        )?;
+        self.conn.execute(
+            "INSERT INTO flomo_memos_fts (memo_id, content_plain, tags_text) VALUES (?1, ?2, ?3)",
+            params![memo_id, content_plain, tags_text],
+        )?;
+        Ok(())
+    }
+
+    pub fn query_memos(
+        &self,
+        query: Option<&str>,
+        tag: Option<&str>,
+        limit: usize,
+        offset: usize,
+    ) -> AppResult<Vec<FlomoMemo>> {
+        let q = query.map(str::trim).filter(|s| !s.is_empty());
+        let t = tag
+            .map(|s| s.trim().trim_start_matches('#'))
+            .filter(|s| !s.is_empty());
+
+        let limit_i = limit.clamp(1, 200) as i64;
+        let offset_i = offset as i64;
+
+        let mut sql = String::from(
+            r#"
+            SELECT DISTINCT m.id, m.flomo_slug, m.content_html, m.content_md, m.content_plain,
+                   m.created_at, m.updated_at, m.source, m.attachments_json
+            FROM flomo_memos m
+            "#,
+        );
+        let mut conditions = vec!["m.is_deleted = 0".to_string()];
+        let mut bind_values: Vec<rusqlite::types::Value> = Vec::new();
+
+        if let Some(tag_val) = t {
+            sql.push_str(" JOIN flomo_memo_tags mt ON mt.memo_id = m.id ");
+            let prefix_pattern = format!("{}/%", tag_val);
+            bind_values.push(rusqlite::types::Value::Text(tag_val.to_string()));
+            let idx1 = bind_values.len();
+            bind_values.push(rusqlite::types::Value::Text(prefix_pattern));
+            let idx2 = bind_values.len();
+            conditions.push(format!("(mt.tag = ?{} OR mt.tag LIKE ?{})", idx1, idx2));
+        }
+
+        if let Some(q_val) = q {
+            // SQLite FTS5 trigram tokenizer requires >= 3 characters; for 1-2 char queries (common in CJK),
+            // gracefully fall back to LIKE so short Chinese words still return instant results.
+            if q_val.chars().count() >= 3 {
+                sql.push_str(" JOIN flomo_memos_fts f ON f.memo_id = m.id ");
+                let escaped = q_val.replace('"', "\"\"");
+                let fts_query = format!("\"{}\"", escaped);
+                bind_values.push(rusqlite::types::Value::Text(fts_query));
+                let idx = bind_values.len();
+                conditions.push(format!("flomo_memos_fts MATCH ?{}", idx));
+            } else {
+                let like_pattern = format!("%{}%", q_val);
+                bind_values.push(rusqlite::types::Value::Text(like_pattern));
+                let idx = bind_values.len();
+                conditions.push(format!(
+                    "(m.content_plain LIKE ?{0} OR EXISTS (SELECT 1 FROM flomo_memo_tags t2 WHERE t2.memo_id = m.id AND t2.tag LIKE ?{0}))",
+                    idx
+                ));
+            }
+        }
+
+        sql.push_str(" WHERE ");
+        sql.push_str(&conditions.join(" AND "));
+        sql.push_str(" ORDER BY m.created_at DESC LIMIT ? OFFSET ?");
+
+        bind_values.push(rusqlite::types::Value::Integer(limit_i));
+        bind_values.push(rusqlite::types::Value::Integer(offset_i));
+
+        let mut stmt = self.conn.prepare(&sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(bind_values), |r| {
+            let attachments_raw: String = r.get(8)?;
+            let attachments: Vec<FlomoAttachment> =
+                serde_json::from_str(&attachments_raw).unwrap_or_default();
+            Ok(FlomoMemo {
+                id: r.get(0)?,
+                flomo_slug: r.get(1)?,
+                content_html: r.get(2)?,
+                content_md: r.get(3)?,
+                content_plain: r.get(4)?,
+                created_at: r.get(5)?,
+                updated_at: r.get(6)?,
+                source: r.get(7)?,
+                tags: Vec::new(),
+                attachments,
+            })
+        })?;
+
+        let mut memos = Vec::new();
+        for row in rows {
+            let mut memo = row?;
+            memo.tags = self.get_tags_for_memo(&memo.id)?;
+            memos.push(memo);
+        }
+        Ok(memos)
+    }
+
+    fn get_tags_for_memo(&self, memo_id: &str) -> AppResult<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT tag FROM flomo_memo_tags WHERE memo_id = ?1 ORDER BY tag ASC")?;
+        let rows = stmt.query_map(params![memo_id], |r| r.get::<_, String>(0))?;
+        let mut tags = Vec::new();
+        for t in rows {
+            tags.push(t?);
+        }
+        Ok(tags)
+    }
+
+    pub fn list_tags(&self) -> AppResult<Vec<FlomoTagCount>> {
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT mt.tag, COUNT(DISTINCT mt.memo_id) as cnt
+            FROM flomo_memo_tags mt
+            JOIN flomo_memos m ON m.id = mt.memo_id
+            WHERE m.is_deleted = 0
+            GROUP BY mt.tag
+            ORDER BY cnt DESC, mt.tag ASC
+            "#,
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(FlomoTagCount {
+                tag: r.get(0)?,
+                count: r.get::<_, i64>(1)? as usize,
+            })
+        })?;
+        let mut list = Vec::new();
+        for item in rows {
+            list.push(item?);
+        }
+        Ok(list)
+    }
+
+    pub fn get_stats(&self) -> AppResult<FlomoStats> {
+        let total_memos: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM flomo_memos WHERE is_deleted = 0",
+            [],
+            |r| r.get(0),
+        )?;
+        let total_tags: i64 = self.conn.query_row(
+            "SELECT COUNT(DISTINCT tag) FROM flomo_memo_tags",
+            [],
+            |r| r.get(0),
+        )?;
+        let latest_memo_at: Option<String> = self
+            .conn
+            .query_row(
+                "SELECT MAX(created_at) FROM flomo_memos WHERE is_deleted = 0",
+                [],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten();
+        let last_synced_at = self.get_sync_state("last_synced_at")?;
+
+        Ok(FlomoStats {
+            total_memos: total_memos as usize,
+            total_tags: total_tags as usize,
+            last_synced_at,
+            latest_memo_at,
+        })
+    }
+
+    pub fn get_sync_state(&self, key: &str) -> AppResult<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT value FROM flomo_sync_state WHERE key = ?1",
+                params![key],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn set_sync_state(&self, key: &str, value: &str) -> AppResult<()> {
+        self.conn.execute(
+            "INSERT INTO flomo_sync_state (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_setting(&self, key: &str) -> AppResult<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT value FROM app_settings WHERE key = ?1",
+                params![key],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> AppResult<()> {
+        self.conn.execute(
+            "INSERT INTO app_settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_all_settings(&self) -> AppResult<BTreeMap<String, String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT key, value FROM app_settings ORDER BY key ASC")?;
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        let mut map = BTreeMap::new();
+        for row in rows {
+            let (k, v) = row?;
+            map.insert(k, v);
+        }
+        Ok(map)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_fts5_cjk_search_and_cross_source_dedup() {
+        let mut db = FlomoDb::open_in_memory().unwrap();
+
+        let zip_memo = FlomoMemoInput {
+            flomo_slug: None,
+            content_html: "<p>#阅读/方法论 卡片笔记写作法强调原子化思考。</p>".to_string(),
+            content_md: "#阅读/方法论 卡片笔记写作法强调原子化思考。".to_string(),
+            content_plain: "#阅读/方法论 卡片笔记写作法强调原子化思考。".to_string(),
+            created_at: "2026-06-05 14:30:00".to_string(),
+            updated_at: "2026-06-05 14:30:00".to_string(),
+            source: "zip_import".to_string(),
+            tags: vec!["阅读/方法论".to_string()],
+            attachments: vec![],
+        };
+
+        let (ins, upd, skp) = db.upsert_batch(&[zip_memo.clone()]).unwrap();
+        assert_eq!((ins, upd, skp), (1, 0, 0));
+
+        // 1-2 char CJK query (LIKE fallback)
+        let short_res = db.query_memos(Some("卡片"), None, 20, 0).unwrap();
+        assert_eq!(short_res.len(), 1);
+
+        // >= 3 char CJK query (FTS5 trigram)
+        let fts_res = db.query_memos(Some("原子化思考"), None, 20, 0).unwrap();
+        assert_eq!(fts_res.len(), 1);
+
+        // Hierarchical parent tag query
+        let tag_res = db.query_memos(None, Some("阅读"), 20, 0).unwrap();
+        assert_eq!(tag_res.len(), 1);
+
+        // MCP sync brings same memo with official slug -> merges instead of duplicating
+        let mcp_memo = FlomoMemoInput {
+            flomo_slug: Some("MjM1ODQzOTM3".to_string()),
+            source: "mcp_sync".to_string(),
+            ..zip_memo
+        };
+        let outcome = db.upsert_memo(&mcp_memo).unwrap();
+        assert_eq!(outcome, UpsertOutcome::Updated);
+
+        let stats = db.get_stats().unwrap();
+        assert_eq!(stats.total_memos, 1);
+    }
+}
