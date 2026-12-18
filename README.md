@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="public/icon.png" width="84" alt="FullHouse" />
+
 # FullHouse
 
 **一款克制、优雅、高效的本地优先 Markdown 编辑器**
