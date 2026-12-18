@@ -1,6 +1,6 @@
 [package]
 name = "linery"
-version = "0.3.0"
+version = "0.3.1"
 description = "Linery — Restrained, elegant local-first Markdown editor with Pandoc export and flomo integration"
 authors = ["Linery"]
 edition = "2021"
