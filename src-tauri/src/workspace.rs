@@ -167,6 +167,42 @@ pub fn read_document(path: &str) -> AppResult<DocumentPayload> {
     })
 }
 
+pub fn stat_document_modified_ms(path: &str) -> Option<u64> {
+    let p = PathBuf::from(path);
+    if !p.exists() || !p.is_file() {
+        return None;
+    }
+    fs::metadata(&p)
+        .and_then(|m| m.modified())
+        .ok()
+        .map(system_time_to_ms)
+}
+
+/// Atomic file write via sibling temp file + rename, preventing truncated files on crash.
+/// If `expected_modified_ms` is provided (and `force` is false), refuses to overwrite when
+/// the file on disk has been modified externally since last read/save.
+pub fn write_document_checked(
+    path: &str,
+    content: &str,
+    expected_modified_ms: Option<u64>,
+    force: bool,
+) -> AppResult<SaveResult> {
+    if !force {
+        if let Some(expected) = expected_modified_ms {
+            if expected > 0 {
+                if let Some(actual) = stat_document_modified_ms(path) {
+                    if actual != expected {
+                        return Err(AppError::Conflict(
+                            "文件已被外部程序修改，已阻止自动覆盖以避免丢失内容".to_string(),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    write_document_atomic(path, content)
+}
+
 /// Atomic file write via sibling temp file + rename, preventing truncated files on crash.
 pub fn write_document_atomic(path: &str, content: &str) -> AppResult<SaveResult> {
     let target = PathBuf::from(path);

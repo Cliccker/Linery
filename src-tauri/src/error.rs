@@ -27,6 +27,9 @@ pub enum AppError {
     #[error("MCP protocol error: {0}")]
     McpProtocol(String),
 
+    #[error("Document conflict: {0}")]
+    Conflict(String),
+
     #[error("Invalid input: {0}")]
     InvalidInput(String),
 
@@ -54,6 +57,7 @@ impl Serialize for AppError {
             AppError::Pandoc(_) => "PANDOC_ERROR",
             AppError::McpAuth(_) => "MCP_AUTH_ERROR",
             AppError::McpProtocol(_) => "MCP_PROTOCOL_ERROR",
+            AppError::Conflict(_) => "CONFLICT",
             AppError::InvalidInput(_) => "INVALID_INPUT",
             AppError::Internal(_) => "INTERNAL_ERROR",
         };

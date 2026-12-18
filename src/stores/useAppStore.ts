@@ -17,6 +17,12 @@ export interface ToastMessage {
   text: string;
 }
 
+export interface ExternalConflict {
+  kind: 'modified' | 'deleted';
+  diskContent?: string;
+  diskModifiedMs?: number;
+}
+
 interface AppStore {
   // Workspace & Document
   workspace: WorkspaceSnapshot | null;
@@ -27,6 +33,8 @@ interface AppStore {
   isDirty: boolean;
   isSaving: boolean;
   lastSavedAt: string | null;
+  lastKnownModifiedMs: number | null;
+  externalConflict: ExternalConflict | null;
 
   // Editor & UI
   mode: EditorMode;
@@ -55,9 +63,11 @@ interface AppStore {
 
   // Actions
   setWorkspace: (ws: WorkspaceSnapshot | null) => void;
-  loadDocument: (path: string | null, name: string, content: string) => void;
+  loadDocument: (path: string | null, name: string, content: string, modifiedMs?: number | null) => void;
   updateMarkdown: (content: string, markDirty?: boolean) => void;
-  markSaved: (path?: string, name?: string) => void;
+  markSaved: (path?: string, name?: string, modifiedMs?: number | null) => void;
+  setLastKnownModifiedMs: (ms: number | null) => void;
+  setExternalConflict: (conflict: ExternalConflict | null) => void;
   setSaving: (saving: boolean) => void;
   setMode: (mode: EditorMode) => void;
   toggleMode: () => void;
@@ -133,6 +143,8 @@ export const useAppStore = create<AppStore>((set) => ({
   isDirty: false,
   isSaving: false,
   lastSavedAt: null,
+  lastKnownModifiedMs: null,
+  externalConflict: null,
 
   mode: 'wysiwyg',
   leftSidebarOpen: true,
@@ -157,7 +169,7 @@ export const useAppStore = create<AppStore>((set) => ({
   toast: null,
 
   setWorkspace: (workspace) => set({ workspace }),
-  loadDocument: (path, name, content) =>
+  loadDocument: (path, name, content, modifiedMs = null) =>
     set((s) => ({
       currentFilePath: path,
       currentFileName: name,
@@ -165,20 +177,26 @@ export const useAppStore = create<AppStore>((set) => ({
       docRevision: s.docRevision + 1,
       isDirty: false,
       lastSavedAt: path ? new Date().toLocaleTimeString('zh-CN', { hour12: false }) : null,
+      lastKnownModifiedMs: modifiedMs ?? null,
+      externalConflict: null,
     })),
   updateMarkdown: (content, markDirty = true) =>
     set((s) => ({
       markdown: content,
       isDirty: markDirty ? true : s.isDirty,
     })),
-  markSaved: (path, name) =>
+  markSaved: (path, name, modifiedMs) =>
     set((s) => ({
       currentFilePath: path ?? s.currentFilePath,
       currentFileName: name ?? s.currentFileName,
       isDirty: false,
       isSaving: false,
       lastSavedAt: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
+      lastKnownModifiedMs: modifiedMs !== undefined ? modifiedMs : s.lastKnownModifiedMs,
+      externalConflict: null,
     })),
+  setLastKnownModifiedMs: (lastKnownModifiedMs) => set({ lastKnownModifiedMs }),
+  setExternalConflict: (externalConflict) => set({ externalConflict }),
   setSaving: (isSaving) => set({ isSaving }),
   setMode: (mode) => set({ mode }),
   toggleMode: () => set((s) => ({ mode: s.mode === 'wysiwyg' ? 'source' : 'wysiwyg' })),

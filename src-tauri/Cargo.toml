@@ -1,6 +1,6 @@
 [package]
 name = "fullhouse"
-version = "0.1.0"
+version = "0.1.1"
 description = "FullHouse — Restrained, elegant local-first Markdown editor with Pandoc export and flomo integration"
 authors = ["FullHouse"]
 edition = "2021"

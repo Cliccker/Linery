@@ -2,6 +2,7 @@ import {
   Code2,
   Download,
   Eye,
+  FilePlus2,
   FolderOpen,
   Maximize2,
   Minimize2,
@@ -13,10 +14,11 @@ import { useAppStore } from '../stores/useAppStore';
 
 interface TopbarProps {
   onOpenWorkspace: () => void;
+  onNewFile: () => void;
   onSave: () => void;
 }
 
-export function Topbar({ onOpenWorkspace, onSave }: TopbarProps) {
+export function Topbar({ onOpenWorkspace, onNewFile, onSave }: TopbarProps) {
   const currentFileName = useAppStore((s) => s.currentFileName);
   const isDirty = useAppStore((s) => s.isDirty);
   const isSaving = useAppStore((s) => s.isSaving);
@@ -59,6 +61,16 @@ export function Topbar({ onOpenWorkspace, onSave }: TopbarProps) {
           className="p-1.5 rounded-md text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
         >
           <FolderOpen className="w-4 h-4" />
+        </button>
+        <button
+          type="button"
+          onClick={onNewFile}
+          title="新建文档 (Ctrl+N)"
+          aria-label="新建文档"
+          className="flex items-center gap-1 px-2 py-1 rounded-md text-[12px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
+        >
+          <FilePlus2 className="w-3.5 h-3.5" />
+          <span className="hidden sm:inline">新建</span>
         </button>
 
         <div className="ml-2 flex items-center gap-2 min-w-0">

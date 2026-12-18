@@ -24,13 +24,32 @@ export function extractErrorMessage(err: unknown): string {
   return '发生未知错误';
 }
 
+export function isConflictError(err: unknown): boolean {
+  if (err && typeof err === 'object') {
+    const e = err as { code?: unknown };
+    return e.code === 'CONFLICT';
+  }
+  return false;
+}
+
 export const api = {
   openWorkspace: (path: string) =>
     invoke<WorkspaceSnapshot>('cmd_open_workspace', { path }),
   readDocument: (path: string) =>
     invoke<DocumentPayload>('cmd_read_document', { path }),
-  writeDocument: (path: string, content: string) =>
-    invoke<SaveResult>('cmd_write_document', { path, content }),
+  statDocument: (path: string) =>
+    invoke<number | null>('cmd_stat_document', { path }),
+  writeDocument: (
+    path: string,
+    content: string,
+    opts?: { expectedModifiedMs?: number | null; force?: boolean }
+  ) =>
+    invoke<SaveResult>('cmd_write_document', {
+      path,
+      content,
+      expectedModifiedMs: opts?.expectedModifiedMs ?? null,
+      force: opts?.force ?? false,
+    }),
   createFile: (parentDir: string, name: string) =>
     invoke<DocumentPayload>('cmd_create_file', { parentDir, name }),
   createFolder: (parentDir: string, name: string) =>

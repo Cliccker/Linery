@@ -46,6 +46,7 @@ export function LeftSidebar({
 
   const [expandedDirs, setExpandedDirs] = useState<Record<string, boolean>>({});
   const [creatingKind, setCreatingKind] = useState<'file' | 'folder' | null>(null);
+  const [creatingParentDir, setCreatingParentDir] = useState<string | null>(null);
   const [creatingName, setCreatingName] = useState('');
   const [renamingPath, setRenamingPath] = useState<string | null>(null);
   const [renamingValue, setRenamingValue] = useState('');
@@ -59,17 +60,20 @@ export function LeftSidebar({
   };
 
   const handleCreateSubmit = async () => {
-    if (!workspace || !creatingKind || !creatingName.trim()) {
+    const targetDir = creatingParentDir || workspace?.rootPath;
+    if (!targetDir || !creatingKind || !creatingName.trim()) {
       setCreatingKind(null);
+      setCreatingParentDir(null);
       setCreatingName('');
       return;
     }
     if (creatingKind === 'file') {
-      await onCreateFile(workspace.rootPath, creatingName.trim());
+      await onCreateFile(targetDir, creatingName.trim());
     } else {
-      await onCreateFolder(workspace.rootPath, creatingName.trim());
+      await onCreateFolder(targetDir, creatingName.trim());
     }
     setCreatingKind(null);
+    setCreatingParentDir(null);
     setCreatingName('');
   };
 
@@ -141,6 +145,22 @@ export function LeftSidebar({
 
           {!isRenaming && (
             <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
+              {node.isDir && (
+                <button
+                  type="button"
+                  title="在此文件夹内新建文档"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setExpandedDirs((prev) => ({ ...prev, [node.path]: true }));
+                    setCreatingParentDir(node.path);
+                    setCreatingKind('file');
+                    setCreatingName('');
+                  }}
+                  className="p-0.5 rounded hover:bg-[var(--bg-active)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                >
+                  <FilePlus2 className="w-3 h-3" />
+                </button>
+              )}
               <button
                 type="button"
                 title="重命名"
@@ -168,8 +188,30 @@ export function LeftSidebar({
           )}
         </div>
 
-        {node.isDir && isExpanded && node.children && (
-          <div>{node.children.map((child) => renderNode(child, depth + 1))}</div>
+        {node.isDir && isExpanded && (
+          <div>
+            {creatingKind && creatingParentDir === node.path && (
+              <div style={{ paddingLeft: `${24 + depth * 14}px` }} className="pr-2 py-1">
+                <input
+                  autoFocus
+                  placeholder="文档名 (如 随笔.md)"
+                  value={creatingName}
+                  onChange={(e) => setCreatingName(e.target.value)}
+                  onBlur={handleCreateSubmit}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleCreateSubmit();
+                    if (e.key === 'Escape') {
+                      setCreatingKind(null);
+                      setCreatingParentDir(null);
+                      setCreatingName('');
+                    }
+                  }}
+                  className="w-full px-2 py-1 text-[12.5px] rounded-md bg-[var(--bg-elevated)] border border-[var(--accent)] text-[var(--ink-primary)]"
+                />
+              </div>
+            )}
+            {node.children?.map((child) => renderNode(child, depth + 1))}
+          </div>
         )}
       </div>
     );
@@ -211,6 +253,7 @@ export function LeftSidebar({
               type="button"
               title="新建 Markdown 文档"
               onClick={() => {
+                setCreatingParentDir(workspace.rootPath);
                 setCreatingKind('file');
                 setCreatingName('');
               }}
@@ -222,6 +265,7 @@ export function LeftSidebar({
               type="button"
               title="新建文件夹"
               onClick={() => {
+                setCreatingParentDir(workspace.rootPath);
                 setCreatingKind('folder');
                 setCreatingName('');
               }}
@@ -249,7 +293,7 @@ export function LeftSidebar({
                 </button>
               </div>
 
-              {creatingKind && (
+              {creatingKind && creatingParentDir === workspace.rootPath && (
                 <div className="px-2 pb-2">
                   <input
                     autoFocus

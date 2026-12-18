@@ -27,7 +27,8 @@ use crate::flomo::sync::{
 use crate::pandoc::{detect_pandoc_env, export_with_pandoc, PandocEnvInfo, PandocExportRequest, PandocExportResult};
 use crate::workspace::{
     create_file, create_folder, delete_entry, open_workspace, read_document, rename_entry,
-    write_document_atomic, DocumentPayload, SaveResult, WorkspaceSnapshot,
+    stat_document_modified_ms, write_document_checked, DocumentPayload, SaveResult,
+    WorkspaceSnapshot,
 };
 
 struct AppState {
@@ -84,8 +85,18 @@ fn cmd_read_document(path: String) -> AppResult<DocumentPayload> {
 }
 
 #[tauri::command]
-fn cmd_write_document(path: String, content: String) -> AppResult<SaveResult> {
-    write_document_atomic(&path, &content)
+fn cmd_stat_document(path: String) -> Option<u64> {
+    stat_document_modified_ms(&path)
+}
+
+#[tauri::command]
+fn cmd_write_document(
+    path: String,
+    content: String,
+    expected_modified_ms: Option<u64>,
+    force: Option<bool>,
+) -> AppResult<SaveResult> {
+    write_document_checked(&path, &content, expected_modified_ms, force.unwrap_or(false))
 }
 
 #[tauri::command]
@@ -534,6 +545,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             cmd_open_workspace,
             cmd_read_document,
+            cmd_stat_document,
             cmd_write_document,
             cmd_create_file,
             cmd_create_folder,

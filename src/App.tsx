@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { confirm, open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { useAppStore } from './stores/useAppStore';
-import { api, extractErrorMessage } from './lib/tauri';
+import { api, extractErrorMessage, isConflictError } from './lib/tauri';
 import { Topbar } from './components/Topbar';
 import { LeftSidebar } from './components/Sidebar/LeftSidebar';
 import { EditorContainer, type EditorHandle } from './components/Editor/EditorContainer';
@@ -19,12 +19,15 @@ export default function App() {
   const markdown = useAppStore((s) => s.markdown);
   const isDirty = useAppStore((s) => s.isDirty);
   const fontPreset = useAppStore((s) => s.fontPreset);
+  const externalConflict = useAppStore((s) => s.externalConflict);
   const toast = useAppStore((s) => s.toast);
 
   const setWorkspace = useAppStore((s) => s.setWorkspace);
   const loadDocument = useAppStore((s) => s.loadDocument);
   const markSaved = useAppStore((s) => s.markSaved);
   const setSaving = useAppStore((s) => s.setSaving);
+  const setLastKnownModifiedMs = useAppStore((s) => s.setLastKnownModifiedMs);
+  const setExternalConflict = useAppStore((s) => s.setExternalConflict);
   const toggleMode = useAppStore((s) => s.toggleMode);
   const toggleLeftSidebar = useAppStore((s) => s.toggleLeftSidebar);
   const toggleRightSidebar = useAppStore((s) => s.toggleRightSidebar);
@@ -48,35 +51,89 @@ export default function App() {
     [setWorkspace, showToast]
   );
 
-  const handleSave = useCallback(async () => {
-    const state = useAppStore.getState();
-    let targetPath = state.currentFilePath;
-    let targetName = state.currentFileName;
+  const handleSave = useCallback(
+    async (opts?: { force?: boolean; saveAs?: boolean }) => {
+      const state = useAppStore.getState();
+      let targetPath = opts?.saveAs ? null : state.currentFilePath;
+      let targetName = state.currentFileName;
 
-    if (!targetPath) {
-      const picked = await saveDialog({
-        title: '保存 Markdown 文档',
-        defaultPath: state.currentFileName || '未命名草稿.md',
-        filters: [{ name: 'Markdown', extensions: ['md', 'markdown'] }],
-      });
-      if (!picked) return;
-      targetPath = picked;
-      const parts = picked.replace(/\\/g, '/').split('/');
-      targetName = parts[parts.length - 1] || '未命名草稿.md';
-    }
-
-    setSaving(true);
-    try {
-      await api.writeDocument(targetPath, state.markdown);
-      markSaved(targetPath, targetName);
-      if (state.workspace && targetPath.startsWith(state.workspace.rootPath)) {
-        refreshWorkspace(state.workspace.rootPath);
+      if (!targetPath) {
+        const picked = await saveDialog({
+          title: opts?.saveAs ? '另存为 Markdown 文档' : '保存 Markdown 文档',
+          defaultPath: state.currentFileName || '未命名草稿.md',
+          filters: [{ name: 'Markdown', extensions: ['md', 'markdown'] }],
+        });
+        if (!picked) return;
+        targetPath = picked;
+        const parts = picked.replace(/\\/g, '/').split('/');
+        targetName = parts[parts.length - 1] || '未命名草稿.md';
       }
-    } catch (err) {
-      setSaving(false);
-      showToast(`保存失败：${extractErrorMessage(err)}`, 'error');
+
+      setSaving(true);
+      try {
+        const res = await api.writeDocument(targetPath, state.markdown, {
+          expectedModifiedMs: opts?.saveAs ? null : state.lastKnownModifiedMs,
+          force: opts?.force || opts?.saveAs || false,
+        });
+        markSaved(res.path, targetName, res.modifiedMs);
+        if (state.workspace && targetPath.startsWith(state.workspace.rootPath)) {
+          refreshWorkspace(state.workspace.rootPath);
+        }
+      } catch (err) {
+        setSaving(false);
+        if (isConflictError(err) && targetPath) {
+          try {
+            const diskDoc = await api.readDocument(targetPath);
+            setExternalConflict({
+              kind: 'modified',
+              diskContent: diskDoc.content,
+              diskModifiedMs: diskDoc.modifiedMs,
+            });
+          } catch {
+            setExternalConflict({ kind: 'modified' });
+          }
+          showToast('检测到外部修改，已暂停保存，请选择处理方式', 'error');
+        } else {
+          showToast(`保存失败：${extractErrorMessage(err)}`, 'error');
+        }
+      }
+    },
+    [markSaved, refreshWorkspace, setExternalConflict, setSaving, showToast]
+  );
+
+  const checkExternalChange = useCallback(async () => {
+    const state = useAppStore.getState();
+    if (!state.currentFilePath || state.isSaving) return;
+
+    try {
+      const diskMtime = await api.statDocument(state.currentFilePath);
+      if (diskMtime === null) {
+        setExternalConflict({ kind: 'deleted' });
+        return;
+      }
+      if (state.lastKnownModifiedMs !== null && diskMtime === state.lastKnownModifiedMs) {
+        return;
+      }
+      const diskDoc = await api.readDocument(state.currentFilePath);
+      if (diskDoc.content === state.markdown) {
+        setLastKnownModifiedMs(diskDoc.modifiedMs);
+        setExternalConflict(null);
+        return;
+      }
+      if (!state.isDirty) {
+        loadDocument(diskDoc.path, diskDoc.name, diskDoc.content, diskDoc.modifiedMs);
+        showToast('检测到外部修改，已自动重新加载', 'info');
+      } else {
+        setExternalConflict({
+          kind: 'modified',
+          diskContent: diskDoc.content,
+          diskModifiedMs: diskDoc.modifiedMs,
+        });
+      }
+    } catch {
+      // ignore transient stat/read errors during external atomic saves
     }
-  }, [markSaved, refreshWorkspace, setSaving, showToast]);
+  }, [loadDocument, setExternalConflict, setLastKnownModifiedMs, showToast]);
 
   const handleOpenWorkspace = useCallback(async () => {
     const picked = await openDialog({
@@ -96,7 +153,7 @@ export default function App() {
       }
       try {
         const doc = await api.readDocument(path);
-        loadDocument(doc.path, doc.name, doc.content);
+        loadDocument(doc.path, doc.name, doc.content, doc.modifiedMs);
       } catch (err) {
         showToast(`无法打开文件：${extractErrorMessage(err)}`, 'error');
       }
@@ -127,7 +184,7 @@ export default function App() {
     async (parentDir: string, name: string) => {
       try {
         const doc = await api.createFile(parentDir, name);
-        loadDocument(doc.path, doc.name, doc.content);
+        loadDocument(doc.path, doc.name, doc.content, doc.modifiedMs);
         if (workspace) await refreshWorkspace(workspace.rootPath);
       } catch (err) {
         showToast(extractErrorMessage(err), 'error');
@@ -196,30 +253,38 @@ export default function App() {
       .catch(() => {});
   }, [refreshWorkspace]);
 
-  // Listen for external workspace filesystem events
+  // Listen for external workspace filesystem events & window focus
   useEffect(() => {
     let unlisten: (() => void) | null = null;
     listen('workspace:changed', () => {
       const ws = useAppStore.getState().workspace;
       if (ws) refreshWorkspace(ws.rootPath);
+      checkExternalChange();
     })
       .then((fn) => {
         unlisten = fn;
       })
       .catch(() => {});
+
+    const onFocus = () => {
+      checkExternalChange();
+    };
+    window.addEventListener('focus', onFocus);
+
     return () => {
       if (unlisten) unlisten();
+      window.removeEventListener('focus', onFocus);
     };
-  }, [refreshWorkspace]);
+  }, [checkExternalChange, refreshWorkspace]);
 
-  // Debounced auto-save for opened local files
+  // Debounced auto-save for opened local files (paused while resolving an external conflict)
   useEffect(() => {
-    if (!isDirty || !currentFilePath) return;
+    if (!isDirty || !currentFilePath || externalConflict) return;
     const timer = window.setTimeout(() => {
       handleSave();
     }, 1200);
     return () => window.clearTimeout(timer);
-  }, [isDirty, markdown, currentFilePath, handleSave]);
+  }, [isDirty, markdown, currentFilePath, externalConflict, handleSave]);
 
   // Progressive fallback for <dialog closedby="any">
   useEffect(() => {
@@ -319,7 +384,58 @@ export default function App() {
       data-font={fontPreset}
       className="h-screen w-screen flex flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--ink-primary)]"
     >
-      <Topbar onOpenWorkspace={handleOpenWorkspace} onSave={handleSave} />
+      <Topbar
+        onOpenWorkspace={handleOpenWorkspace}
+        onNewFile={handleNewDraft}
+        onSave={() => handleSave()}
+      />
+
+      {externalConflict && (
+        <div
+          role="alert"
+          className="shrink-0 px-4 py-2 bg-[var(--accent-soft)] border-b border-[var(--accent)] flex flex-wrap items-center justify-between gap-2 text-[12.5px]"
+        >
+          <span className="text-[var(--ink-primary)]">
+            {externalConflict.kind === 'deleted'
+              ? '当前文件在外部被移动或删除，编辑器仍保留了完整内容。'
+              : '检测到当前文件在外部发生了修改，且本地有未保存改动（已暂停自动保存）。'}
+          </span>
+          <div className="flex items-center gap-1.5">
+            {externalConflict.kind === 'modified' && (
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!currentFilePath) return;
+                  try {
+                    const doc = await api.readDocument(currentFilePath);
+                    loadDocument(doc.path, doc.name, doc.content, doc.modifiedMs);
+                    showToast('已重新加载外部版本', 'info');
+                  } catch (err) {
+                    showToast(extractErrorMessage(err), 'error');
+                  }
+                }}
+                className="px-2.5 py-1 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--ink-primary)]"
+              >
+                重新加载外部版本
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => handleSave({ force: true })}
+              className="px-2.5 py-1 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white"
+            >
+              {externalConflict.kind === 'deleted' ? '重新写回原路径' : '保留我的内容并覆盖'}
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSave({ saveAs: true })}
+              className="px-2.5 py-1 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--ink-primary)]"
+            >
+              另存为副本
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="flex-1 min-h-0 flex overflow-hidden">
         <LeftSidebar
