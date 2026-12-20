@@ -135,6 +135,15 @@ pnpm tauri build
 
 > **便携模式说明**：将编译产物 `Linery.exe` 复制到任意目录并在同级新建 `data/` 文件夹，应用启动后会自动将 SQLite 数据库与 flomo 附件保存在 `data/` 目录内，实现免安装绿色便携使用。
 
+> **macOS 首次打开提示「已损坏」或「无法验证开发者」**：由于当前 Release 尚未经 Apple 公证（仅做 ad-hoc 签名），将 `Linery.app` 拖入「应用程序」后在终端执行一次：
+> ```bash
+> xattr -cr /Applications/Linery.app
+> ```
+> 如下载的是旧版本（v0.3.1 及更早），还需补充执行一次重新签名：
+> ```bash
+> codesign --force --deep --sign - /Applications/Linery.app
+> ```
+
 ---
 
 ## License
