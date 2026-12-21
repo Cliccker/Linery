@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { Crepe, CrepeFeature } from '@milkdown/crepe';
 import { insert } from '@milkdown/kit/utils';
 import { convertFileSrc } from '@tauri-apps/api/core';
+import { CREPE_ZH_CN_FEATURE_CONFIGS } from '../../lib/editorLocale';
 import '@milkdown/crepe/theme/common/style.css';
 import '@milkdown/crepe/theme/frame.css';
 
@@ -88,11 +89,9 @@ export const WysiwygEditor = forwardRef<EditorHandle, WysiwygEditorProps>(
           [CrepeFeature.Cursor]: true,
         },
         featureConfigs: {
-          [CrepeFeature.Placeholder]: {
-            text: '开始书写，或输入 / 插入模块…',
-            mode: 'block',
-          },
+          ...CREPE_ZH_CN_FEATURE_CONFIGS,
           [CrepeFeature.ImageBlock]: {
+            ...CREPE_ZH_CN_FEATURE_CONFIGS[CrepeFeature.ImageBlock],
             proxyDomURL: (url: string) => resolveRelativeAsset(url, filePathRef.current),
           },
         },

@@ -34,6 +34,10 @@ use crate::workspace::{
 const DB_FILENAME: &str = "linery.db";
 const LEGACY_DB_FILENAME: &str = "fullhouse.db";
 
+fn db_lock_error() -> AppError {
+    AppError::Internal("本地数据库访问异常，请重试".to_string())
+}
+
 struct AppState {
     db: Mutex<FlomoDb>,
     db_path: PathBuf,
@@ -143,7 +147,7 @@ fn cmd_get_settings(state: State<'_, AppState>) -> AppResult<BTreeMap<String, St
     let db = state
         .db
         .lock()
-        .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+        .map_err(|_| db_lock_error())?;
     db.get_all_settings()
 }
 
@@ -152,7 +156,7 @@ fn cmd_set_setting(state: State<'_, AppState>, key: String, value: String) -> Ap
     let db = state
         .db
         .lock()
-        .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+        .map_err(|_| db_lock_error())?;
     db.set_setting(&key, &value)
 }
 
@@ -176,7 +180,7 @@ fn cmd_flomo_import_file(
     let mut db = state
         .db
         .lock()
-        .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+        .map_err(|_| db_lock_error())?;
     import_flomo_file(&mut db, &PathBuf::from(file_path), &state.assets_dir)
 }
 
@@ -191,7 +195,7 @@ fn cmd_flomo_query_memos(
     let db = state
         .db
         .lock()
-        .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+        .map_err(|_| db_lock_error())?;
     db.query_memos(
         query.as_deref(),
         tag.as_deref(),
@@ -205,7 +209,7 @@ fn cmd_flomo_list_tags(state: State<'_, AppState>) -> AppResult<Vec<FlomoTagCoun
     let db = state
         .db
         .lock()
-        .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+        .map_err(|_| db_lock_error())?;
     db.list_tags()
 }
 
@@ -214,7 +218,7 @@ fn cmd_flomo_get_stats(state: State<'_, AppState>) -> AppResult<FlomoStats> {
     let db = state
         .db
         .lock()
-        .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+        .map_err(|_| db_lock_error())?;
     db.get_stats()
 }
 
@@ -296,7 +300,7 @@ async fn resolve_valid_token(state: &State<'_, AppState>) -> AppResult<Option<St
         let db = state
             .db
             .lock()
-            .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+            .map_err(|_| db_lock_error())?;
         let tok = load_effective_token(&db);
         let expires_at = db
             .get_setting("flomo_oauth_expires_at")
@@ -333,7 +337,7 @@ async fn resolve_valid_token(state: &State<'_, AppState>) -> AppResult<Option<St
             let db = state
                 .db
                 .lock()
-                .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+                .map_err(|_| db_lock_error())?;
             save_oauth_bundle(&db, &bundle)?;
             return Ok(Some(bundle.access_token));
         }
@@ -347,7 +351,7 @@ fn cmd_flomo_get_mcp_config(state: State<'_, AppState>) -> AppResult<FlomoMcpCon
     let db = state
         .db
         .lock()
-        .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+        .map_err(|_| db_lock_error())?;
     let endpoint = db
         .get_setting("flomo_mcp_endpoint")?
         .filter(|s| !s.trim().is_empty())
@@ -374,7 +378,7 @@ fn cmd_flomo_save_mcp_config(
     let db = state
         .db
         .lock()
-        .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+        .map_err(|_| db_lock_error())?;
     let clean_ep = if endpoint.trim().is_empty() {
         DEFAULT_FLOMO_MCP_URL.to_string()
     } else {
@@ -411,7 +415,7 @@ async fn cmd_flomo_test_mcp(
         let db = state
             .db
             .lock()
-            .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+            .map_err(|_| db_lock_error())?;
         endpoint
             .filter(|s| !s.trim().is_empty())
             .or_else(|| db.get_setting("flomo_mcp_endpoint").ok().flatten())
@@ -434,7 +438,7 @@ async fn cmd_flomo_oauth_login(
         let db = state
             .db
             .lock()
-            .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+            .map_err(|_| db_lock_error())?;
         endpoint
             .filter(|s| !s.trim().is_empty())
             .or_else(|| db.get_setting("flomo_mcp_endpoint").ok().flatten())
@@ -453,7 +457,7 @@ async fn cmd_flomo_oauth_login(
     let db = state
         .db
         .lock()
-        .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+        .map_err(|_| db_lock_error())?;
     db.set_setting("flomo_mcp_endpoint", &ep)?;
     save_oauth_bundle(&db, &bundle)?;
     let has_token = load_effective_token(&db).is_some();
@@ -476,7 +480,7 @@ async fn cmd_flomo_sync_incremental(
         let db = state
             .db
             .lock()
-            .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+            .map_err(|_| db_lock_error())?;
         let ep = db
             .get_setting("flomo_mcp_endpoint")?
             .filter(|s| !s.trim().is_empty())
@@ -500,7 +504,7 @@ fn cmd_flomo_delete_local_memo(state: State<'_, AppState>, id: String) -> AppRes
     let mut db = state
         .db
         .lock()
-        .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+        .map_err(|_| db_lock_error())?;
     db.delete_memo_by_id(&id)
 }
 
@@ -512,7 +516,7 @@ async fn cmd_flomo_reconcile_deleted(
         let db = state
             .db
             .lock()
-            .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+            .map_err(|_| db_lock_error())?;
         db.get_setting("flomo_mcp_endpoint")?
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| DEFAULT_FLOMO_MCP_URL.to_string())
@@ -531,7 +535,7 @@ async fn cmd_flomo_create_memo(
         let db = state
             .db
             .lock()
-            .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+            .map_err(|_| db_lock_error())?;
         db.get_setting("flomo_mcp_endpoint")?
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| DEFAULT_FLOMO_MCP_URL.to_string())
@@ -552,7 +556,7 @@ async fn cmd_flomo_update_memo(
         let db = state
             .db
             .lock()
-            .map_err(|_| AppError::Internal("DB lock poisoned".to_string()))?;
+            .map_err(|_| db_lock_error())?;
         db.get_setting("flomo_mcp_endpoint")?
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| DEFAULT_FLOMO_MCP_URL.to_string())

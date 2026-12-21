@@ -12,6 +12,7 @@ import { languages } from '@codemirror/language-data';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { search, searchKeymap } from '@codemirror/search';
 import { tags } from '@lezer/highlight';
+import { CODEMIRROR_ZH_CN_PHRASES } from '../../lib/editorLocale';
 import type { EditorHandle } from './WysiwygEditor';
 
 interface SourceEditorProps {
@@ -53,6 +54,7 @@ export const SourceEditor = forwardRef<EditorHandle, SourceEditorProps>(
       const state = EditorState.create({
         doc: initialMarkdown,
         extensions: [
+          EditorState.phrases.of(CODEMIRROR_ZH_CN_PHRASES),
           history(),
           search({ top: true }),
           highlightActiveLine(),

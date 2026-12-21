@@ -291,9 +291,14 @@ pub fn export_with_pandoc(req: &PandocExportRequest) -> AppResult<PandocExportRe
     let stderr = String::from_utf8_lossy(&output.stderr).to_string();
 
     if !output.status.success() {
+        let exit_desc = output
+            .status
+            .code()
+            .map(|c| format!("退出码 {}", c))
+            .unwrap_or_else(|| "进程异常中断".to_string());
         return Err(AppError::Pandoc(format!(
-            "Pandoc 导出失败 (exit {:?}): {}",
-            output.status.code(),
+            "Pandoc 导出失败（{}）：{}",
+            exit_desc,
             stderr.trim()
         )));
     }

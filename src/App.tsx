@@ -76,7 +76,7 @@ export default function App() {
         const picked = await saveDialog({
           title: opts?.saveAs ? '另存为文档' : '保存文档',
           defaultPath: state.currentFileName || '未命名草稿.md',
-          filters: [{ name: 'Markdown', extensions: ['md', 'markdown'] }],
+          filters: [{ name: 'Markdown 文档', extensions: ['md', 'markdown'] }],
         });
         if (!picked) return;
         targetPath = picked;
@@ -180,7 +180,7 @@ export default function App() {
     const picked = await openDialog({
       title: '打开文档',
       multiple: false,
-      filters: [{ name: 'Markdown', extensions: ['md', 'markdown', 'txt'] }],
+      filters: [{ name: 'Markdown 文档', extensions: ['md', 'markdown', 'txt'] }],
     });
     if (!picked || typeof picked !== 'string') return;
     await handleSelectFile(picked);
@@ -240,6 +240,8 @@ export default function App() {
       const ok = await confirm(`删除「${name}」后无法恢复，是否继续？`, {
         title: '确认删除',
         kind: 'warning',
+        okLabel: '删除',
+        cancelLabel: '取消',
       });
       if (!ok) return;
       try {

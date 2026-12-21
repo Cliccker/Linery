@@ -157,7 +157,7 @@ pub fn read_document(path: &str) -> AppResult<DocumentPayload> {
     let name = p
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_else(|| "Untitled.md".to_string());
+        .unwrap_or_else(|| "未命名草稿.md".to_string());
 
     Ok(DocumentPayload {
         path: p.to_string_lossy().to_string(),

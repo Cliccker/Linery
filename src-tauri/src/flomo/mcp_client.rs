@@ -273,7 +273,11 @@ impl McpStreamableClient {
             parse_sse_jsonrpc(&text, id)?
         } else {
             serde_json::from_str::<Value>(&text).map_err(|e| {
-                AppError::McpProtocol(format!("解析 MCP JSON 响应失败: {} (body: {})", e, text.chars().take(200).collect::<String>()))
+                AppError::McpProtocol(format!(
+                    "解析同步服务响应失败：{}（响应片段：{}）",
+                    e,
+                    text.chars().take(200).collect::<String>()
+                ))
             })?
         };
 
@@ -281,12 +285,12 @@ impl McpStreamableClient {
             let msg = err
                 .get("message")
                 .and_then(|v| v.as_str())
-                .unwrap_or("Unknown MCP JSON-RPC error");
+                .unwrap_or("未知服务错误");
             return Err(AppError::McpProtocol(format!("服务返回错误：{}", msg)));
         }
 
         rpc_value.get("result").cloned().ok_or_else(|| {
-            AppError::McpProtocol("MCP 响应缺少 result 字段".to_string())
+            AppError::McpProtocol("同步服务响应缺少有效结果".to_string())
         })
     }
 }
@@ -316,7 +320,7 @@ fn parse_sse_jsonrpc(sse_body: &str, expected_id: u64) -> AppResult<Value> {
     }
 
     last_valid.ok_or_else(|| {
-        AppError::McpProtocol("未能从 MCP SSE 流中解析出有效的 JSON-RPC 响应".to_string())
+        AppError::McpProtocol("未能从同步服务响应流中解析出有效数据".to_string())
     })
 }
 
@@ -449,7 +453,7 @@ pub async fn run_oauth_pkce_flow(
 
     let query_map: HashMap<String, String> = callback_url.query_pairs().into_owned().collect();
 
-    let html_done = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n<html><body style='font-family:sans-serif;background:#FAF8F4;color:#23211E;display:flex;align-items:center;justify-content:center;height:100vh'><div><h2>授权成功</h2><p>可以关闭此页面，返回 Linery 继续使用。</p></div></body></html>";
+    let html_done = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><title>授权成功 — Linery</title></head><body style='font-family:sans-serif;background:#FAF8F4;color:#23211E;display:flex;align-items:center;justify-content:center;height:100vh'><div><h2>授权成功</h2><p>可以关闭此页面，返回 Linery 继续使用。</p></div></body></html>";
     let _ = stream.write_all(html_done.as_bytes()).await;
 
     if let Some(err) = query_map.get("error") {

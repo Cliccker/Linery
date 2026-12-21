@@ -90,13 +90,13 @@ jobs:
 
           New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
           Copy-Item "src-tauri\target\release\linery.exe" (Join-Path $portableDir "Linery.exe")
-          Set-Content -Encoding UTF8 -Path (Join-Path $dataDir ".keep") -Value "Portable data directory for Linery"
+          Set-Content -Encoding UTF8 -Path (Join-Path $dataDir ".keep") -Value "Linery 便携模式数据目录"
           Set-Content -Encoding UTF8 -Path (Join-Path $portableDir "README.txt") -Value @"
-          Linery ${tag} Portable
+          Linery ${tag} 绿色便携版
           =========================
-          1. Run Linery.exe directly without installation.
-          2. Local SQLite database and flomo assets are stored inside the sibling data\ folder.
-          3. For Pandoc export, ensure pandoc is installed in PATH or configured in the Export dialog.
+          1. 无需安装，直接双击运行 Linery.exe 即可使用。
+          2. 本地数据与插件附件默认保存在同级 data\ 文件夹中，方便随身携带。
+          3. 如需使用多格式导出功能，请安装 Pandoc，或在「设置 → Pandoc 导出」中指定程序路径。
           "@
 
           Compress-Archive -Path $portableDir -DestinationPath $zipName -CompressionLevel Optimal
