@@ -16,6 +16,9 @@ export interface LineryPlugin {
   TopbarButton?: ComponentType;
   RightSidebar?: ComponentType<{ onInsertMarkdown: (md: string) => void }>;
   SettingsSection?: ComponentType;
-  OverlayModals?: ComponentType;
+  OverlayModals?: ComponentType<{
+    onInsertMarkdown?: (md: string) => void;
+    onCreateDocumentWithContent?: (title: string, md: string) => void;
+  }>;
   getEditorContextMenuItems?: (ctx: { selectedText: string }) => EditorContextMenuItem[];
 }

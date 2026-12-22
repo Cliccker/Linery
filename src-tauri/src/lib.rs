@@ -1,3 +1,4 @@
+mod asr;
 mod error;
 mod flomo;
 mod pandoc;
@@ -5,13 +6,17 @@ mod workspace;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
+use crate::asr::assets::{delete_asr_assets, download_asr_assets, get_asr_status};
+use crate::asr::transcribe::run_transcription;
+use crate::asr::{AsrStatus, AsrTranscribeRequest, AsrTranscribeResult};
 use crate::error::{AppError, AppResult};
 use crate::flomo::db::{FlomoDb, FlomoMemo, FlomoStats, FlomoTagCount};
 use crate::flomo::importer::{import_flomo_file, ImportSummary};
@@ -42,6 +47,9 @@ struct AppState {
     db: Mutex<FlomoDb>,
     db_path: PathBuf,
     assets_dir: PathBuf,
+    asr_dir: PathBuf,
+    asr_download_cancel: Arc<AtomicBool>,
+    asr_transcribe_cancel: Arc<AtomicBool>,
     watcher: Mutex<Option<RecommendedWatcher>>,
 }
 
@@ -574,6 +582,74 @@ async fn cmd_flomo_update_memo(
     .await
 }
 
+#[tauri::command]
+fn cmd_asr_get_status(
+    state: State<'_, AppState>,
+    custom_engine_path: Option<String>,
+    custom_ffmpeg_path: Option<String>,
+) -> AsrStatus {
+    get_asr_status(
+        &state.asr_dir,
+        custom_engine_path.as_deref(),
+        custom_ffmpeg_path.as_deref(),
+    )
+}
+
+#[tauri::command]
+async fn cmd_asr_download_assets(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    custom_engine_path: Option<String>,
+    custom_mirror_prefix: Option<String>,
+) -> AppResult<AsrStatus> {
+    let asr_dir = state.asr_dir.clone();
+    let cancel_flag = state.asr_download_cancel.clone();
+    let app_clone = app.clone();
+    download_asr_assets(
+        &asr_dir,
+        custom_engine_path.as_deref(),
+        custom_mirror_prefix.as_deref(),
+        cancel_flag,
+        move |progress| {
+            let _ = app_clone.emit("asr:download-progress", progress);
+        },
+    )
+    .await
+}
+
+#[tauri::command]
+fn cmd_asr_cancel_download(state: State<'_, AppState>) {
+    state.asr_download_cancel.store(true, Ordering::Relaxed);
+}
+
+#[tauri::command]
+fn cmd_asr_delete_assets(state: State<'_, AppState>) -> AppResult<u64> {
+    delete_asr_assets(&state.asr_dir)
+}
+
+#[tauri::command]
+async fn cmd_asr_transcribe_file(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    req: AsrTranscribeRequest,
+) -> AppResult<AsrTranscribeResult> {
+    let asr_dir = state.asr_dir.clone();
+    let cancel_flag = state.asr_transcribe_cancel.clone();
+    let app_clone = app.clone();
+    tokio::task::spawn_blocking(move || {
+        run_transcription(&asr_dir, &req, cancel_flag, move |progress| {
+            let _ = app_clone.emit("asr:transcribe-progress", progress);
+        })
+    })
+    .await
+    .map_err(|e| AppError::Asr(format!("转写任务执行异常：{}", e)))?
+}
+
+#[tauri::command]
+fn cmd_asr_cancel_transcribe(state: State<'_, AppState>) {
+    state.asr_transcribe_cancel.store(true, Ordering::Relaxed);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tracing_subscriber::fmt()
@@ -601,6 +677,7 @@ pub fn run() {
             let db_path = app_data.join(DB_FILENAME);
             let assets_dir = app_data.join("flomo_assets");
             std::fs::create_dir_all(&assets_dir)?;
+            let asr_dir = app_data.join("asr");
 
             let db = FlomoDb::open(&db_path)
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
@@ -609,6 +686,9 @@ pub fn run() {
                 db: Mutex::new(db),
                 db_path,
                 assets_dir,
+                asr_dir,
+                asr_download_cancel: Arc::new(AtomicBool::new(false)),
+                asr_transcribe_cancel: Arc::new(AtomicBool::new(false)),
                 watcher: Mutex::new(None),
             });
             Ok(())
@@ -639,6 +719,12 @@ pub fn run() {
             cmd_flomo_reconcile_deleted,
             cmd_flomo_create_memo,
             cmd_flomo_update_memo,
+            cmd_asr_get_status,
+            cmd_asr_download_assets,
+            cmd_asr_cancel_download,
+            cmd_asr_delete_assets,
+            cmd_asr_transcribe_file,
+            cmd_asr_cancel_transcribe,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Linery Tauri application");

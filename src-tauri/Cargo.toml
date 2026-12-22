@@ -37,6 +37,10 @@ base64 = "0.22"
 notify = "7"
 keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service"] }
 rand = "0.8"
+symphonia = { version = "0.5", features = ["mp3", "aac", "isomp4", "wav", "flac", "ogg", "mkv", "pcm", "adpcm", "alac", "vorbis"] }
+hound = "3.5"
+bzip2-rs = "0.1"
+tar = "0.4"
 
 [dev-dependencies]
 tempfile = "3"

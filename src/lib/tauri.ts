@@ -1,5 +1,8 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
+  AsrStatus,
+  AsrTranscribeRequest,
+  AsrTranscribeResult,
   DocumentPayload,
   FlomoMcpConfig,
   FlomoMemo,
@@ -118,4 +121,23 @@ export const api = {
       content,
       syncToCloud,
     }),
+
+  asrGetStatus: (opts?: { customEnginePath?: string | null; customFfmpegPath?: string | null }) =>
+    invoke<AsrStatus>('cmd_asr_get_status', {
+      customEnginePath: opts?.customEnginePath || null,
+      customFfmpegPath: opts?.customFfmpegPath || null,
+    }),
+  asrDownloadAssets: (opts?: {
+    customEnginePath?: string | null;
+    customMirrorPrefix?: string | null;
+  }) =>
+    invoke<AsrStatus>('cmd_asr_download_assets', {
+      customEnginePath: opts?.customEnginePath || null,
+      customMirrorPrefix: opts?.customMirrorPrefix || null,
+    }),
+  asrCancelDownload: () => invoke<void>('cmd_asr_cancel_download'),
+  asrDeleteAssets: () => invoke<number>('cmd_asr_delete_assets'),
+  asrTranscribeFile: (req: AsrTranscribeRequest) =>
+    invoke<AsrTranscribeResult>('cmd_asr_transcribe_file', { req }),
+  asrCancelTranscribe: () => invoke<void>('cmd_asr_cancel_transcribe'),
 };

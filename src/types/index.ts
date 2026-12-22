@@ -156,3 +156,69 @@ export interface OutlineItem {
 export type EditorMode = 'wysiwyg' | 'source';
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type FontPreset = 'serif' | 'sans';
+
+export type AsrLanguage = 'auto' | 'zh' | 'en' | 'yue' | 'ja' | 'ko';
+export type AsrOutputFormat = 'paragraphs' | 'timestamps';
+
+export interface AsrAssetItemStatus {
+  id: string;
+  name: string;
+  ready: boolean;
+  sizeBytes: number;
+  path: string;
+}
+
+export interface AsrStatus {
+  ready: boolean;
+  engineReady: boolean;
+  modelReady: boolean;
+  vadReady: boolean;
+  totalBytes: number;
+  storageDir: string;
+  enginePath: string | null;
+  ffmpegAvailable: boolean;
+  ffmpegPath: string | null;
+  items: AsrAssetItemStatus[];
+}
+
+export interface AsrDownloadProgress {
+  stage: 'downloading' | 'extracting' | 'done' | string;
+  itemId: string;
+  itemName: string;
+  itemIndex: number;
+  itemTotal: number;
+  downloadedBytes: number;
+  totalBytes: number | null;
+  message: string;
+}
+
+export interface AsrTranscribeRequest {
+  filePath: string;
+  language?: AsrLanguage;
+  outputFormat?: AsrOutputFormat;
+  numThreads?: number | null;
+  customEnginePath?: string | null;
+  customFfmpegPath?: string | null;
+}
+
+export interface AsrTranscribeSegment {
+  startSec: number;
+  endSec: number;
+  text: string;
+}
+
+export interface AsrTranscribeProgress {
+  stage: 'decoding' | 'transcribing' | 'done' | string;
+  percent: number;
+  durationSec: number | null;
+  latestSegment: AsrTranscribeSegment | null;
+  message: string;
+}
+
+export interface AsrTranscribeResult {
+  markdown: string;
+  segments: AsrTranscribeSegment[];
+  durationSec: number;
+  elapsedSec: number;
+  decoderUsed: string;
+}

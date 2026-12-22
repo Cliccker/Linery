@@ -195,6 +195,20 @@ export default function App() {
     setTimeout(() => editorRef.current?.focus(), 60);
   }, [handleSave, loadDocument]);
 
+  const handleCreateDocumentWithContent = useCallback(
+    async (title: string, content: string) => {
+      const state = useAppStore.getState();
+      if (state.isDirty && state.currentFilePath) {
+        await handleSave();
+      }
+      const cleanName = title.trim().replace(/[\\/:*?"<>|]/g, '_') || '转写文稿';
+      const fileName = cleanName.endsWith('.md') ? cleanName : `${cleanName}.md`;
+      loadDocument(null, fileName, content);
+      setTimeout(() => editorRef.current?.focus(), 60);
+    },
+    [handleSave, loadDocument]
+  );
+
   const handleCreateFile = useCallback(
     async (parentDir: string, name: string) => {
       try {
@@ -586,7 +600,13 @@ export default function App() {
       {/* Enabled Plugin Modals */}
       {activePlugins.map((plugin) => {
         const OverlayModals = plugin.OverlayModals;
-        return OverlayModals ? <OverlayModals key={plugin.id} /> : null;
+        return OverlayModals ? (
+          <OverlayModals
+            key={plugin.id}
+            onInsertMarkdown={(md) => editorRef.current?.insertMarkdown(md)}
+            onCreateDocumentWithContent={handleCreateDocumentWithContent}
+          />
+        ) : null;
       })}
 
       {/* Subtle Toast */}
