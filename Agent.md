@@ -8,11 +8,12 @@
 
 - **定位**：**轻盈的创意写作工具**（本地优先 Markdown 桌面应用）。
 - **命名边界**：产品统一命名 **Linery**，不引入中文产品别名。
-- **版本单一真相**：发布升级版本号时，必须同步更新以下 4 处文件：
+- **版本单一真相**：发布升级版本号时，必须同步更新以下 4 处文件，并在 `CHANGELOG.md` 中补充对应版本变更说明：
   1. `package.json` (`version`)
   2. `src-tauri/Cargo.toml` (`package.version`)
   3. `src-tauri/tauri.conf.json` (`version`)
   4. `src/lib/appInfo.ts` (`APP_VERSION`)
+  5. `CHANGELOG.md`（按 `## [x.y.z] - YYYY-MM-DD` 格式编写当前版本更新日志）
 
 ---
 
@@ -98,4 +99,5 @@
 
 ### Git 与发布边界
 - `.gitignore` 必须保持排除 `node_modules/`、`dist/`、`release/`、`src-tauri/target/`，**严禁**将编译产物或本地数据库提交至仓库。
+- **每次发布必须更新 `CHANGELOG.md`**：在推送 `v*` 标签前，必须在 `CHANGELOG.md` 顶部补充对应版本的 `## [x.y.z] - YYYY-MM-DD` 更新说明（包含新增功能、体验优化、问题修复等）；`.github/workflows/release.yml` 会通过 `scripts/extract-changelog.mjs` 自动提取该段内容作为 GitHub Release 正文与应用内更新说明。
 - 正式发布统一通过推送 `v*` 标签触发 `.github/workflows/release.yml` 自动构建各平台安装包及 Windows 绿色便携版 ZIP。

@@ -177,8 +177,10 @@ fn cmd_set_setting(state: State<'_, AppState>, key: String, value: String) -> Ap
 }
 
 #[tauri::command]
-fn cmd_detect_pandoc(custom_path: Option<String>) -> PandocEnvInfo {
-    detect_pandoc_env(custom_path.as_deref())
+async fn cmd_detect_pandoc(custom_path: Option<String>) -> AppResult<PandocEnvInfo> {
+    tokio::task::spawn_blocking(move || detect_pandoc_env(custom_path.as_deref()))
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))
 }
 
 #[tauri::command]
@@ -630,12 +632,17 @@ fn migrate_legacy_plugin_dir(legacy: &std::path::Path, target: &std::path::Path)
 }
 
 #[tauri::command]
-fn cmd_flomo_get_local_data_info(state: State<'_, AppState>) -> AppResult<FlomoLocalDataInfo> {
-    let db = state.db.lock().map_err(|_| db_lock_error())?;
-    let stats = db.get_stats()?;
-    let attachment_bytes = dir_size_recursive(&state.assets_dir);
+async fn cmd_flomo_get_local_data_info(state: State<'_, AppState>) -> AppResult<FlomoLocalDataInfo> {
+    let memo_count = {
+        let db = state.db.lock().map_err(|_| db_lock_error())?;
+        db.get_stats()?.total_memos
+    };
+    let assets_dir = state.assets_dir.clone();
+    let attachment_bytes = tokio::task::spawn_blocking(move || dir_size_recursive(&assets_dir))
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?;
     Ok(FlomoLocalDataInfo {
-        memo_count: stats.total_memos,
+        memo_count,
         attachment_bytes,
     })
 }
@@ -656,16 +663,21 @@ fn cmd_flomo_clear_local_data(state: State<'_, AppState>) -> AppResult<FlomoClea
 }
 
 #[tauri::command]
-fn cmd_asr_get_status(
+async fn cmd_asr_get_status(
     state: State<'_, AppState>,
     custom_engine_path: Option<String>,
     custom_ffmpeg_path: Option<String>,
-) -> AsrStatus {
-    get_asr_status(
-        &state.asr_dir,
-        custom_engine_path.as_deref(),
-        custom_ffmpeg_path.as_deref(),
-    )
+) -> AppResult<AsrStatus> {
+    let asr_dir = state.asr_dir.clone();
+    tokio::task::spawn_blocking(move || {
+        get_asr_status(
+            &asr_dir,
+            custom_engine_path.as_deref(),
+            custom_ffmpeg_path.as_deref(),
+        )
+    })
+    .await
+    .map_err(|e| AppError::Internal(e.to_string()))
 }
 
 #[tauri::command]

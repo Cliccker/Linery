@@ -98,12 +98,24 @@ pub struct PandocExportResult {
     pub warnings: String,
 }
 
+fn configure_hidden_command(cmd: &mut Command) {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = cmd;
+    }
+}
+
 fn command_exists(bin: &str) -> bool {
-    Command::new(bin)
-        .arg("--version")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+    let mut cmd = Command::new(bin);
+    cmd.arg("--version");
+    configure_hidden_command(&mut cmd);
+    cmd.output().map(|o| o.status.success()).unwrap_or(false)
 }
 
 fn resolve_pandoc_bin(custom_path: Option<&str>) -> String {
@@ -118,8 +130,10 @@ fn resolve_pandoc_bin(custom_path: Option<&str>) -> String {
 
 pub fn detect_pandoc_env(custom_path: Option<&str>) -> PandocEnvInfo {
     let bin = resolve_pandoc_bin(custom_path);
-    let version = Command::new(&bin)
-        .arg("--version")
+    let mut cmd = Command::new(&bin);
+    cmd.arg("--version");
+    configure_hidden_command(&mut cmd);
+    let version = cmd
         .output()
         .ok()
         .filter(|o| o.status.success())
@@ -190,6 +204,7 @@ pub fn export_with_pandoc(req: &PandocExportRequest) -> AppResult<PandocExportRe
     std::fs::write(&input_md, req.content.as_bytes())?;
 
     let mut cmd = Command::new(&bin);
+    configure_hidden_command(&mut cmd);
     cmd.arg(&input_md)
         .arg("-f")
         .arg("markdown+tex_math_dollars+task_lists+pipe_tables+fenced_code_blocks+strikeout")

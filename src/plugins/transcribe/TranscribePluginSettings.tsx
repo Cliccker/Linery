@@ -29,8 +29,10 @@ export function TranscribePluginSettings() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    loadConfigAndStatus();
-  }, [loadConfigAndStatus]);
+    if (!status) {
+      loadConfigAndStatus();
+    }
+  }, [status, loadConfigAndStatus]);
 
   useEffect(() => {
     let unlisten: (() => void) | null = null;

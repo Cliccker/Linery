@@ -67,6 +67,8 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
 
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const disableDialogRef = useRef<HTMLDialogElement | null>(null);
+  const lastDetectedPandocPathRef = useRef<string | null>(null);
+  const pluginDataLoadedRef = useRef(false);
   const [pandocEnv, setPandocEnv] = useState<PandocEnvInfo | null>(null);
   const [pluginDataMap, setPluginDataMap] = useState<Record<string, PluginLocalDataInfo>>({});
   const [pluginDataLoading, setPluginDataLoading] = useState(false);
@@ -116,15 +118,39 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
   }, [pendingDisable]);
 
   useEffect(() => {
+    if (!open) {
+      lastDetectedPandocPathRef.current = null;
+      pluginDataLoadedRef.current = false;
+    }
+  }, [open]);
+
+  useEffect(() => {
     if (!open || tab !== 'export') return;
-    api
-      .detectPandoc(preferences.pandocPath || null)
-      .then(setPandocEnv)
-      .catch(() => {});
+    const targetPath = preferences.pandocPath.trim();
+    if (lastDetectedPandocPathRef.current === targetPath) return;
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      api
+        .detectPandoc(targetPath || null)
+        .then((info) => {
+          if (cancelled) return;
+          lastDetectedPandocPathRef.current = targetPath;
+          setPandocEnv(info);
+        })
+        .catch(() => {});
+    }, 150);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [open, tab, preferences.pandocPath]);
 
   useEffect(() => {
     if (!open || tab !== 'plugins') return;
+    if (pluginDataLoadedRef.current) return;
+    pluginDataLoadedRef.current = true;
     refreshPluginData();
   }, [open, tab, refreshPluginData]);
 

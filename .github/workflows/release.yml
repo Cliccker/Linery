@@ -64,6 +64,10 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Extract release changelog
+        id: changelog
+        run: node scripts/extract-changelog.mjs "${{ github.ref_name }}"
+
       - name: Build and publish Tauri installers
         uses: tauri-apps/tauri-action@v0
         env:
@@ -74,7 +78,7 @@ jobs:
         with:
           tagName: ${{ github.ref_name }}
           releaseName: 'Linery ${{ github.ref_name }}'
-          releaseBody: 'Linery ${{ github.ref_name }} 自动构建发布：包含各平台安装包与 Windows 绿色便携版（`*_portable.zip`）。'
+          releaseBody: ${{ steps.changelog.outputs.body }}
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: true
