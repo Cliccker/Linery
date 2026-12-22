@@ -7,6 +7,12 @@ export interface EditorContextMenuItem {
   onSelect: (selectedText: string) => void;
 }
 
+export interface PluginLocalDataInfo {
+  hasData: boolean;
+  summary: string;
+  sizeBytes?: number;
+}
+
 export interface LineryPlugin {
   id: string;
   name: string;
@@ -21,4 +27,6 @@ export interface LineryPlugin {
     onCreateDocumentWithContent?: (title: string, md: string) => void;
   }>;
   getEditorContextMenuItems?: (ctx: { selectedText: string }) => EditorContextMenuItem[];
+  getLocalDataInfo?: () => Promise<PluginLocalDataInfo>;
+  clearLocalData?: () => Promise<string | void>;
 }

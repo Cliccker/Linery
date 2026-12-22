@@ -128,6 +128,16 @@ export interface FlomoUpdateResult {
   note: string | null;
 }
 
+export interface FlomoLocalDataInfo {
+  memoCount: number;
+  attachmentBytes: number;
+}
+
+export interface FlomoClearDataResult {
+  removedMemos: number;
+  reclaimedBytes: number;
+}
+
 export interface AppPreferences {
   defaultMode: EditorMode;
   autoSaveEnabled: boolean;

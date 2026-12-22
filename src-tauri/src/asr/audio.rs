@@ -292,7 +292,7 @@ pub fn decode_to_wav_16k_mono(
             duration_sec,
             decoder_used: "builtin".to_string(),
         }),
-        Err(builtin_err) => {
+        Err(_) => {
             let _ = std::fs::remove_file(output_wav_path);
             if let Some(ffmpeg_bin) = detect_ffmpeg(custom_ffmpeg_path) {
                 let duration_sec = decode_with_ffmpeg(input_path, output_wav_path, &ffmpeg_bin)?;
@@ -301,10 +301,10 @@ pub fn decode_to_wav_16k_mono(
                     decoder_used: "ffmpeg".to_string(),
                 })
             } else {
-                Err(AppError::Asr(format!(
-                    "{}。当前内置解码器支持 MP3/WAV/M4A/FLAC/OGG/MP4/MOV/MKV，如需解析其他视频编码请安装 ffmpeg 并在插件设置中配置路径",
-                    builtin_err
-                )))
+                Err(AppError::Asr(
+                    "暂不支持该音视频文件的编码格式，建议转换为常见格式（如 MP4、MP3、M4A、WAV）后重试"
+                        .to_string(),
+                ))
             }
         }
     }

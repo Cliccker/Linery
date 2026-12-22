@@ -309,18 +309,18 @@ export function TranscribeModal({
         {status && !status.ready && (
           <div className="p-3.5 rounded-lg bg-[var(--accent-soft)]/50 border border-[var(--accent)]/30 space-y-2.5">
             <div className="text-[13px] font-medium text-[var(--ink-primary)]">
-              首次使用需下载本地识别模型与推理引擎（约 260 MB）
+              首次使用需下载语音识别包（约 260 MB）
             </div>
             <p className="text-[12px] text-[var(--ink-secondary)] leading-relaxed">
-              下载完成后所有音视频均在本机离线处理，不上传云端。默认优先通过国内 ModelScope 与加速镜像下载。
+              下载完成后，音视频转写均在本机离线运行，无需上传文件。
             </p>
             {downloading && (
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[11.5px] text-[var(--ink-secondary)]">
                   <span className="truncate">
-                    {downloadProgress?.message || '正在连接下载源…'}
+                    {downloadProgress?.message || '正在准备下载…'}
                   </span>
-                  <span className="shrink-0 font-mono text-[11px]">
+                  <span className="shrink-0 font-mono text-[11px] tabular-nums">
                     {downloadProgress && downloadProgress.downloadedBytes > 0
                       ? downloadProgress.totalBytes
                         ? `${formatBytes(downloadProgress.downloadedBytes)} / ${formatBytes(downloadProgress.totalBytes)}`
@@ -344,7 +344,7 @@ export function TranscribeModal({
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>下载模型与引擎</span>
+                  <span>下载识别包</span>
                 </button>
               ) : (
                 <button

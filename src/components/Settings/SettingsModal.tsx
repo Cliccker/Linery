@@ -1,18 +1,23 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { confirm } from '@tauri-apps/plugin-dialog';
 import {
   Download,
+  HardDrive,
   Keyboard,
   Monitor,
   Moon,
   Palette,
   Puzzle,
+  RefreshCw,
   SlidersHorizontal,
   Sun,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useAppStore } from '../../stores/useAppStore';
-import { api } from '../../lib/tauri';
+import { api, extractErrorMessage } from '../../lib/tauri';
 import { BUILTIN_PLUGINS } from '../../plugins/registry';
+import type { LineryPlugin, PluginLocalDataInfo } from '../../plugins/types';
 import { APP_NAME, APP_VERSION, GITHUB_RELEASES_URL } from '../../lib/appInfo';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import type { AppPreferences, PandocEnvInfo, SettingsTab, ThemePreference } from '../../types';
@@ -57,7 +62,34 @@ export function SettingsModal() {
   const showToast = useAppStore((s) => s.showToast);
 
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const disableDialogRef = useRef<HTMLDialogElement | null>(null);
   const [pandocEnv, setPandocEnv] = useState<PandocEnvInfo | null>(null);
+  const [pluginDataMap, setPluginDataMap] = useState<Record<string, PluginLocalDataInfo>>({});
+  const [pluginDataLoading, setPluginDataLoading] = useState(false);
+  const [clearingPluginId, setClearingPluginId] = useState<string | null>(null);
+  const [pendingDisable, setPendingDisable] = useState<{
+    plugin: LineryPlugin;
+    info: PluginLocalDataInfo;
+  } | null>(null);
+
+  const refreshPluginData = useCallback(async () => {
+    setPluginDataLoading(true);
+    try {
+      const entries = await Promise.all(
+        BUILTIN_PLUGINS.filter((p) => Boolean(p.getLocalDataInfo)).map(async (p) => {
+          try {
+            const info = await p.getLocalDataInfo!();
+            return [p.id, info] as const;
+          } catch {
+            return [p.id, { hasData: false, summary: '暂无本地数据', sizeBytes: 0 }] as const;
+          }
+        })
+      );
+      setPluginDataMap(Object.fromEntries(entries));
+    } finally {
+      setPluginDataLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -70,6 +102,16 @@ export function SettingsModal() {
   }, [open]);
 
   useEffect(() => {
+    const dialog = disableDialogRef.current;
+    if (!dialog) return;
+    if (pendingDisable && !dialog.open) {
+      dialog.showModal();
+    } else if (!pendingDisable && dialog.open) {
+      dialog.close();
+    }
+  }, [pendingDisable]);
+
+  useEffect(() => {
     if (!open || tab !== 'export') return;
     api
       .detectPandoc(preferences.pandocPath || null)
@@ -77,21 +119,93 @@ export function SettingsModal() {
       .catch(() => {});
   }, [open, tab, preferences.pandocPath]);
 
+  useEffect(() => {
+    if (!open || tab !== 'plugins') return;
+    refreshPluginData();
+  }, [open, tab, refreshPluginData]);
+
   const updatePref = <K extends keyof AppPreferences>(key: K, value: AppPreferences[K]) => {
     setPreferences({ [key]: value } as Partial<AppPreferences>);
     api.setSetting(`pref.${key}`, String(value)).catch(() => {});
   };
 
-  const togglePlugin = (pluginId: string, next: boolean) => {
-    setPluginEnabled(pluginId, next);
-    api.setSetting(`plugin.${pluginId}.enabled`, String(next)).catch(() => {});
+  const applyPluginToggle = (plugin: LineryPlugin, next: boolean) => {
+    setPluginEnabled(plugin.id, next);
+    api.setSetting(`plugin.${plugin.id}.enabled`, String(next)).catch(() => {});
+    showToast(`${next ? '已启用' : '已关闭'}插件：${plugin.name}`, 'info');
+  };
+
+  const togglePlugin = async (pluginId: string, next: boolean) => {
     const plugin = BUILTIN_PLUGINS.find((p) => p.id === pluginId);
-    if (plugin) {
-      showToast(`${next ? '已启用' : '已停用'}插件：${plugin.name}`, 'info');
+    if (!plugin) return;
+
+    if (!next && plugin.getLocalDataInfo && plugin.clearLocalData) {
+      try {
+        const info = await plugin.getLocalDataInfo();
+        setPluginDataMap((prev) => ({ ...prev, [plugin.id]: info }));
+        if (info.hasData) {
+          setPendingDisable({ plugin, info });
+          return;
+        }
+      } catch {
+        // Fall through to disable directly if inspection fails
+      }
+    }
+
+    applyPluginToggle(plugin, next);
+  };
+
+  const handleConfirmDisable = async (shouldClearData: boolean) => {
+    if (!pendingDisable) return;
+    const { plugin } = pendingDisable;
+    setPendingDisable(null);
+
+    if (shouldClearData && plugin.clearLocalData) {
+      setClearingPluginId(plugin.id);
+      try {
+        const msg = await plugin.clearLocalData();
+        setPluginEnabled(plugin.id, false);
+        api.setSetting(`plugin.${plugin.id}.enabled`, 'false').catch(() => {});
+        showToast(msg || `已关闭「${plugin.name}」并清理本地数据`, 'info');
+        await refreshPluginData();
+      } catch (err) {
+        showToast(`清理数据失败：${extractErrorMessage(err)}`, 'error');
+      } finally {
+        setClearingPluginId(null);
+      }
+      return;
+    }
+
+    applyPluginToggle(plugin, false);
+  };
+
+  const handleClearPluginData = async (plugin: LineryPlugin) => {
+    if (!plugin.clearLocalData) return;
+    const ok = await confirm(
+      `清理「${plugin.name}」在本地保存的全部数据后，需要时可重新下载或导入，是否继续？`,
+      {
+        title: `清理「${plugin.name}」本地数据`,
+        kind: 'warning',
+        okLabel: '清理数据',
+        cancelLabel: '取消',
+      }
+    );
+    if (!ok) return;
+
+    setClearingPluginId(plugin.id);
+    try {
+      const msg = await plugin.clearLocalData();
+      showToast(msg || `已清理「${plugin.name}」本地数据`, 'info');
+      await refreshPluginData();
+    } catch (err) {
+      showToast(`清理数据失败：${extractErrorMessage(err)}`, 'error');
+    } finally {
+      setClearingPluginId(null);
     }
   };
 
   return (
+    <>
     <dialog
       ref={dialogRef}
       {...({ closedby: 'any' } as Record<string, string>)}
@@ -465,6 +579,63 @@ export function SettingsModal() {
                   </div>
                 );
               })}
+
+              {/* Unified Plugin Local Data Management */}
+              <div className="rounded-xl p-4 bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-[13px] font-semibold text-[var(--ink-primary)] flex items-center gap-1.5">
+                      <HardDrive className="w-3.5 h-3.5 text-[var(--ink-secondary)]" />
+                      <span>插件本地数据</span>
+                    </h3>
+                    <p className="text-[11.5px] text-[var(--ink-muted)] mt-0.5">
+                      集中查看并清理各插件下载或导入到本地的数据。
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={pluginDataLoading}
+                    onClick={() => refreshPluginData()}
+                    className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-md text-[11.5px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-subtle)] text-[var(--ink-secondary)] disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${pluginDataLoading ? 'animate-spin' : ''}`} />
+                    <span>刷新</span>
+                  </button>
+                </div>
+
+                <div className="divide-y divide-[var(--border-hairline)] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] overflow-hidden">
+                  {BUILTIN_PLUGINS.filter((p) => Boolean(p.getLocalDataInfo)).map((plugin) => {
+                    const info = pluginDataMap[plugin.id];
+                    const isClearing = clearingPluginId === plugin.id;
+                    return (
+                      <div
+                        key={plugin.id}
+                        className="flex items-center justify-between gap-3 px-3 py-2.5 text-[12px]"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-medium text-[var(--ink-primary)]">
+                            {plugin.name}
+                          </div>
+                          <div className="text-[11.5px] text-[var(--ink-muted)] mt-0.5 tabular-nums">
+                            {info ? info.summary : '正在读取…'}
+                          </div>
+                        </div>
+                        {plugin.clearLocalData && (
+                          <button
+                            type="button"
+                            disabled={!info?.hasData || isClearing}
+                            onClick={() => handleClearPluginData(plugin)}
+                            className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-md text-[11.5px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-subtle)] text-[var(--danger)] disabled:opacity-40"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>{isClearing ? '清理中…' : '清理数据'}</span>
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             </section>
           )}
 
@@ -508,5 +679,58 @@ export function SettingsModal() {
         </div>
       </div>
     </dialog>
+
+    {/* Plugin Disable Data Cleanup Confirmation Dialog */}
+    <dialog
+      ref={disableDialogRef}
+      {...({ closedby: 'any' } as Record<string, string>)}
+      aria-labelledby="disable-plugin-dialog-title"
+      onClose={() => setPendingDisable(null)}
+      onClick={(e) => {
+        if (e.target === disableDialogRef.current) setPendingDisable(null);
+      }}
+      className="ln-dialog !max-w-[min(430px,92vw)]"
+    >
+      {pendingDisable && (
+        <div className="p-5 space-y-4">
+          <div className="space-y-1.5">
+            <h2
+              id="disable-plugin-dialog-title"
+              className="text-[15px] font-semibold text-[var(--ink-primary)]"
+            >
+              关闭「{pendingDisable.plugin.name}」
+            </h2>
+            <p className="text-[12.5px] text-[var(--ink-secondary)] leading-relaxed">
+              该插件在本地保存了数据（{pendingDisable.info.summary}）。关闭插件默认保留这些数据，下次启用后可直接继续使用。
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setPendingDisable(null)}
+              className="px-3 py-1.5 rounded-md text-[12px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-subtle)] text-[var(--ink-secondary)]"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              onClick={() => handleConfirmDisable(true)}
+              className="px-3 py-1.5 rounded-md text-[12px] border border-[var(--danger)]/45 bg-[var(--bg-elevated)] hover:bg-[var(--bg-subtle)] text-[var(--danger)]"
+            >
+              清理数据并关闭
+            </button>
+            <button
+              type="button"
+              autoFocus
+              onClick={() => handleConfirmDisable(false)}
+              className="px-3.5 py-1.5 rounded-md text-[12px] font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white"
+            >
+              保留数据并关闭
+            </button>
+          </div>
+        </div>
+      )}
+    </dialog>
+    </>
   );
 }

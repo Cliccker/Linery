@@ -145,7 +145,7 @@ where
     let started_at = Instant::now();
 
     let engine_bin = resolve_engine_path(asr_dir, req.custom_engine_path.as_deref()).ok_or_else(
-        || AppError::Asr("尚未安装本地推理引擎，请先在插件设置或弹窗中下载模型与引擎".to_string()),
+        || AppError::Asr("尚未下载语音识别包，请先完成下载".to_string()),
     )?;
     let model_path = sense_voice_model_path(asr_dir);
     let tokens_path = sense_voice_tokens_path(asr_dir);
@@ -153,7 +153,7 @@ where
 
     if !model_path.is_file() || !tokens_path.is_file() || !vad_path.is_file() {
         return Err(AppError::Asr(
-            "本地语音模型不完整，请先下载模型与推理引擎".to_string(),
+            "语音识别包不完整，请先重新下载".to_string(),
         ));
     }
 
@@ -167,7 +167,7 @@ where
         percent: 5.0,
         duration_sec: None,
         latest_segment: None,
-        message: "正在解析音视频并提取音轨…".to_string(),
+        message: "正在读取音视频文件…".to_string(),
     });
 
     let temp_wav = std::env::temp_dir().join(format!("linery-asr-{}.wav", Uuid::new_v4()));
@@ -189,7 +189,7 @@ where
         duration_sec: Some(decoded.duration_sec),
         latest_segment: None,
         message: format!(
-            "音频解析完成（时长 {}），正在本地识别…",
+            "文件读取完成（时长 {}），正在本地转写…",
             format_timestamp(decoded.duration_sec)
         ),
     });

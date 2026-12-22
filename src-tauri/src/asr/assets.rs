@@ -67,7 +67,7 @@ pub fn platform_archive_name() -> AppResult<&'static str> {
         Ok("sherpa-onnx-v2.0.4-linux-aarch64-static.tar.bz2")
     } else {
         Err(AppError::Asr(
-            "当前系统架构暂无预编译推理引擎，请在设置中手动指定 sherpa-onnx-vad-with-offline-asr 路径".to_string(),
+            "当前系统暂不支持自动下载语音识别包".to_string(),
         ))
     }
 }
@@ -107,28 +107,28 @@ pub fn get_asr_status(
     let items = vec![
         AsrAssetItemStatus {
             id: "engine".to_string(),
-            name: format!("推理引擎（sherpa-onnx {}）", SHERPA_ONNX_VERSION),
+            name: "本地语音识别组件".to_string(),
             ready: engine_ready,
             size_bytes: engine_size,
             path: engine_display_path.to_string_lossy().to_string(),
         },
         AsrAssetItemStatus {
             id: "sense-voice-model".to_string(),
-            name: "SenseVoice-Small (int8) 语音模型".to_string(),
+            name: "多语种语音识别包".to_string(),
             ready: model_bin_ready,
             size_bytes: model_size,
             path: model_path.to_string_lossy().to_string(),
         },
         AsrAssetItemStatus {
             id: "sense-voice-tokens".to_string(),
-            name: "SenseVoice 词表（tokens.txt）".to_string(),
+            name: "文字词表".to_string(),
             ready: tokens_ready,
             size_bytes: tokens_size,
             path: tokens_path.to_string_lossy().to_string(),
         },
         AsrAssetItemStatus {
             id: "silero-vad".to_string(),
-            name: "Silero VAD 语音切分模型".to_string(),
+            name: "长音频分段组件".to_string(),
             ready: vad_ready,
             size_bytes: vad_size,
             path: vad_path.to_string_lossy().to_string(),
@@ -212,7 +212,7 @@ fn build_download_tasks(
     if !file_size_if_nonempty(&tokens_path).0 {
         tasks.push(DownloadTask {
             id: "sense-voice-tokens",
-            name: "SenseVoice 词表（tokens.txt）",
+            name: "文字词表",
             target_path: tokens_path,
             urls: vec![
                 "https://www.modelscope.cn/models/poloniumrock/SenseVoiceSmallOnnx/resolve/master/tokens.txt".to_string(),
@@ -235,7 +235,7 @@ fn build_download_tasks(
         ));
         tasks.push(DownloadTask {
             id: "silero-vad",
-            name: "Silero VAD 语音切分模型",
+            name: "长音频分段组件",
             target_path: vad_path,
             urls: vad_urls,
             extract_engine: false,
@@ -246,7 +246,7 @@ fn build_download_tasks(
     if !file_size_if_nonempty(&model_path).0 {
         tasks.push(DownloadTask {
             id: "sense-voice-model",
-            name: "SenseVoice-Small (int8) 语音模型",
+            name: "多语种语音识别包",
             target_path: model_path,
             urls: vec![
                 "https://www.modelscope.cn/models/poloniumrock/SenseVoiceSmallOnnx/resolve/master/model.int8.onnx".to_string(),
@@ -266,7 +266,7 @@ fn build_download_tasks(
         let archive_path = asr_dir.join("tmp").join(archive_name);
         tasks.push(DownloadTask {
             id: "engine",
-            name: "推理引擎（sherpa-onnx）",
+            name: "本地语音识别组件",
             target_path: archive_path,
             urls: build_github_mirror_urls(&raw_url, custom_mirror_prefix),
             extract_engine: true,
@@ -308,11 +308,11 @@ where
         let resp = match client.get(url).send().await {
             Ok(r) if r.status().is_success() => r,
             Ok(r) => {
-                last_err = format!("镜像返回状态 {}", r.status().as_u16());
+                last_err = format!("服务器响应异常（{}）", r.status().as_u16());
                 continue;
             }
-            Err(e) => {
-                last_err = format!("连接镜像失败（{}）", e);
+            Err(_) => {
+                last_err = "网络连接超时或中断".to_string();
                 continue;
             }
         };
@@ -340,8 +340,8 @@ where
                     }
                 }
                 Ok(None) => break,
-                Err(e) => {
-                    last_err = format!("下载中断（{}）", e);
+                Err(_) => {
+                    last_err = "下载过程中网络中断".to_string();
                     stream_failed = true;
                     break;
                 }
@@ -352,7 +352,7 @@ where
             drop(file);
             let _ = fs::remove_file(&part_path);
             if downloaded == 0 && !stream_failed {
-                last_err = "下载文件为空".to_string();
+                last_err = "下载到的文件为空".to_string();
             }
             continue;
         }
@@ -370,7 +370,7 @@ where
 
     let _ = fs::remove_file(&part_path);
     Err(AppError::Asr(format!(
-        "所有下载源均失败，请检查网络连接或在设置中配置自定义镜像前缀（最后错误：{}）",
+        "下载失败（{}），请检查网络连接后重试",
         last_err
     )))
 }
@@ -387,13 +387,14 @@ pub fn extract_engine_from_tar_bz2(archive_path: &Path, target_binary_path: &Pat
 
     let entries = archive
         .entries()
-        .map_err(|e| AppError::Asr(format!("读取引擎压缩包失败：{}", e)))?;
+        .map_err(|_| AppError::Asr("读取语音识别包失败，请重试下载".to_string()))?;
 
     for entry_res in entries {
-        let mut entry = entry_res.map_err(|e| AppError::Asr(format!("解压引擎失败：{}", e)))?;
+        let mut entry =
+            entry_res.map_err(|_| AppError::Asr("解压语音识别包失败，请重试下载".to_string()))?;
         let path = entry
             .path()
-            .map_err(|e| AppError::Asr(format!("读取压缩包路径失败：{}", e)))?;
+            .map_err(|_| AppError::Asr("解压语音识别包失败，请重试下载".to_string()))?;
         let file_name = path.file_name().and_then(|n| n.to_str());
         if file_name == Some(target_filename) {
             let tmp_path = target_binary_path.with_extension("extracting");
@@ -427,10 +428,9 @@ pub fn extract_engine_from_tar_bz2(archive_path: &Path, target_binary_path: &Pat
         }
     }
 
-    Err(AppError::Asr(format!(
-        "引擎压缩包中未找到可执行文件 {}",
-        target_filename
-    )))
+    Err(AppError::Asr(
+        "语音识别包内容不完整，请重新下载".to_string(),
+    ))
 }
 
 pub async fn download_asr_assets<F>(
@@ -470,7 +470,7 @@ where
             item_total: total,
             downloaded_bytes: 0,
             total_bytes: None,
-            message: format!("正在下载 {}（{}/{}）", item_name, item_index, total),
+            message: format!("正在下载语音识别包（{}/{}）", item_index, total),
         });
 
         let item_id_cb = item_id.clone();
@@ -489,7 +489,7 @@ where
                     item_total: total,
                     downloaded_bytes: downloaded,
                     total_bytes,
-                    message: format!("正在下载 {}（{}/{}）", item_name_cb, item_index, total),
+                    message: format!("正在下载语音识别包（{}/{}）", item_index, total),
                 });
             },
         )
@@ -504,7 +504,7 @@ where
                 item_total: total,
                 downloaded_bytes: 0,
                 total_bytes: None,
-                message: "正在解压推理引擎…".to_string(),
+                message: "正在准备语音识别组件…".to_string(),
             });
 
             let archive_path = task.target_path.clone();
@@ -515,7 +515,7 @@ where
                 res
             })
             .await
-            .map_err(|e| AppError::Asr(format!("解压任务异常：{}", e)))??;
+            .map_err(|_| AppError::Asr("准备语音识别组件失败，请重试".to_string()))??;
         }
     }
 
@@ -527,12 +527,12 @@ where
     on_progress(AsrDownloadProgress {
         stage: "done".to_string(),
         item_id: "all".to_string(),
-        item_name: "全部资源".to_string(),
+        item_name: "语音识别包".to_string(),
         item_index: total,
         item_total: total,
         downloaded_bytes: 0,
         total_bytes: None,
-        message: "模型与推理引擎已就绪".to_string(),
+        message: "语音识别包已就绪".to_string(),
     });
 
     Ok(get_asr_status(asr_dir, custom_engine_path, None))

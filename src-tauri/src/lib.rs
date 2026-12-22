@@ -582,6 +582,71 @@ async fn cmd_flomo_update_memo(
     .await
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FlomoLocalDataInfo {
+    memo_count: usize,
+    attachment_bytes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FlomoClearDataResult {
+    removed_memos: usize,
+    reclaimed_bytes: u64,
+}
+
+fn dir_size_recursive(path: &std::path::Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return 0;
+    };
+    let mut total = 0u64;
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            total = total.saturating_add(dir_size_recursive(&p));
+        } else if let Ok(meta) = entry.metadata() {
+            total = total.saturating_add(meta.len());
+        }
+    }
+    total
+}
+
+fn migrate_legacy_plugin_dir(legacy: &std::path::Path, target: &std::path::Path) {
+    if legacy.is_dir() && !target.exists() {
+        if let Some(parent) = target.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::rename(legacy, target);
+    }
+}
+
+#[tauri::command]
+fn cmd_flomo_get_local_data_info(state: State<'_, AppState>) -> AppResult<FlomoLocalDataInfo> {
+    let db = state.db.lock().map_err(|_| db_lock_error())?;
+    let stats = db.get_stats()?;
+    let attachment_bytes = dir_size_recursive(&state.assets_dir);
+    Ok(FlomoLocalDataInfo {
+        memo_count: stats.total_memos,
+        attachment_bytes,
+    })
+}
+
+#[tauri::command]
+fn cmd_flomo_clear_local_data(state: State<'_, AppState>) -> AppResult<FlomoClearDataResult> {
+    let mut db = state.db.lock().map_err(|_| db_lock_error())?;
+    let removed_memos = db.clear_all_flomo_data()?;
+    let reclaimed_bytes = dir_size_recursive(&state.assets_dir);
+    if state.assets_dir.exists() {
+        let _ = std::fs::remove_dir_all(&state.assets_dir);
+    }
+    let _ = std::fs::create_dir_all(&state.assets_dir);
+    Ok(FlomoClearDataResult {
+        removed_memos,
+        reclaimed_bytes,
+    })
+}
+
 #[tauri::command]
 fn cmd_asr_get_status(
     state: State<'_, AppState>,
@@ -642,7 +707,7 @@ async fn cmd_asr_transcribe_file(
         })
     })
     .await
-    .map_err(|e| AppError::Asr(format!("转写任务执行异常：{}", e)))?
+    .map_err(|e| AppError::Asr(format!("转写任务未能正常完成：{}", e)))?
 }
 
 #[tauri::command]
@@ -675,9 +740,15 @@ pub fn run() {
             std::fs::create_dir_all(&app_data)?;
             migrate_legacy_db_if_needed(&app_data);
             let db_path = app_data.join(DB_FILENAME);
-            let assets_dir = app_data.join("flomo_assets");
+
+            // Unified plugin local data root: <app_data>/plugins/<plugin-id>/
+            let plugins_root = app_data.join("plugins");
+            let assets_dir = plugins_root.join("flomo").join("assets");
+            migrate_legacy_plugin_dir(&app_data.join("flomo_assets"), &assets_dir);
             std::fs::create_dir_all(&assets_dir)?;
-            let asr_dir = app_data.join("asr");
+
+            let asr_dir = plugins_root.join("transcribe");
+            migrate_legacy_plugin_dir(&app_data.join("asr"), &asr_dir);
 
             let db = FlomoDb::open(&db_path)
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
@@ -719,6 +790,8 @@ pub fn run() {
             cmd_flomo_reconcile_deleted,
             cmd_flomo_create_memo,
             cmd_flomo_update_memo,
+            cmd_flomo_get_local_data_info,
+            cmd_flomo_clear_local_data,
             cmd_asr_get_status,
             cmd_asr_download_assets,
             cmd_asr_cancel_download,

@@ -1,9 +1,22 @@
 import { PanelRight } from 'lucide-react';
+import { api } from '../../lib/tauri';
 import { useAppStore } from '../../stores/useAppStore';
 import type { LineryPlugin } from '../types';
 import { FlomoSidebar } from './FlomoSidebar';
 import { FlomoPluginSettings } from './FlomoPluginSettings';
 import { FlomoComposerModal } from './FlomoComposerModal';
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let idx = 0;
+  let val = bytes;
+  while (val >= 1024 && idx < units.length - 1) {
+    val /= 1024;
+    idx += 1;
+  }
+  return `${val.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
+}
 
 function FlomoTopbarButton() {
   const rightSidebarOpen = useAppStore((s) => s.rightSidebarOpen);
@@ -51,5 +64,36 @@ export const flomoPlugin: LineryPlugin = {
         },
       },
     ];
+  },
+  getLocalDataInfo: async () => {
+    const info = await api.flomoGetLocalDataInfo();
+    const hasData = info.memoCount > 0 || info.attachmentBytes > 0;
+    if (!hasData) {
+      return { hasData: false, summary: '暂无本地数据', sizeBytes: 0 };
+    }
+    const parts: string[] = [];
+    if (info.memoCount > 0) parts.push(`${info.memoCount} 条卡片`);
+    if (info.attachmentBytes > 0) parts.push(`附件占用 ${formatBytes(info.attachmentBytes)}`);
+    return {
+      hasData: true,
+      summary: parts.join('，'),
+      sizeBytes: info.attachmentBytes,
+    };
+  },
+  clearLocalData: async () => {
+    const res = await api.flomoClearLocalData();
+    const state = useAppStore.getState();
+    state.setFlomoMemos([]);
+    state.setFlomoTags([]);
+    state.setFlomoStats({
+      totalMemos: 0,
+      totalTags: 0,
+      lastSyncedAt: null,
+      latestMemoAt: null,
+    });
+    const parts: string[] = [];
+    if (res.removedMemos > 0) parts.push(`已清理 ${res.removedMemos} 条卡片`);
+    if (res.reclaimedBytes > 0) parts.push(`释放 ${formatBytes(res.reclaimedBytes)}`);
+    return parts.length > 0 ? parts.join('，') : '已清理 flomo 卡片本地数据';
   },
 };

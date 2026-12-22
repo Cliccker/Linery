@@ -317,6 +317,21 @@ impl FlomoDb {
         Ok(affected > 0)
     }
 
+    pub fn clear_all_flomo_data(&mut self) -> AppResult<usize> {
+        let count: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM flomo_memos WHERE is_deleted = 0",
+            [],
+            |r| r.get(0),
+        )?;
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM flomo_memo_tags", [])?;
+        tx.execute("DELETE FROM flomo_memos_fts", [])?;
+        tx.execute("DELETE FROM flomo_memos", [])?;
+        tx.execute("DELETE FROM flomo_sync_state", [])?;
+        tx.commit()?;
+        Ok(count.max(0) as usize)
+    }
+
     pub fn list_active_slugs(&self) -> AppResult<Vec<String>> {
         let mut stmt = self.conn.prepare(
             "SELECT flomo_slug FROM flomo_memos WHERE is_deleted = 0 AND flomo_slug IS NOT NULL AND flomo_slug != ''",

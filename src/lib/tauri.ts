@@ -121,6 +121,10 @@ export const api = {
       content,
       syncToCloud,
     }),
+  flomoGetLocalDataInfo: () =>
+    invoke<{ memoCount: number; attachmentBytes: number }>('cmd_flomo_get_local_data_info'),
+  flomoClearLocalData: () =>
+    invoke<{ removedMemos: number; reclaimedBytes: number }>('cmd_flomo_clear_local_data'),
 
   asrGetStatus: (opts?: { customEnginePath?: string | null; customFfmpegPath?: string | null }) =>
     invoke<AsrStatus>('cmd_asr_get_status', {
