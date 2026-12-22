@@ -4,6 +4,7 @@ import type {
   AsrDownloadProgress,
   AsrLanguage,
   AsrOutputFormat,
+  AsrScenePreset,
   AsrStatus,
   AsrTranscribeProgress,
   AsrTranscribeSegment,
@@ -30,6 +31,7 @@ interface TranscribeStore {
   selectedFilePath: string | null;
   language: AsrLanguage;
   outputFormat: AsrOutputFormat;
+  scene: AsrScenePreset;
 
   transcribing: boolean;
   transcribeProgress: AsrTranscribeProgress | null;
@@ -49,6 +51,7 @@ interface TranscribeStore {
   setSelectedFilePath: (path: string | null) => void;
   setLanguage: (lang: AsrLanguage) => void;
   setOutputFormat: (fmt: AsrOutputFormat) => void;
+  setScene: (scene: AsrScenePreset) => void;
 
   setTranscribing: (v: boolean) => void;
   setTranscribeProgress: (p: AsrTranscribeProgress | null) => void;
@@ -89,6 +92,22 @@ export function formatDuration(sec: number): string {
   return h > 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 }
 
+const VALID_LANGUAGES: readonly AsrLanguage[] = ['auto', 'zh', 'en', 'yue', 'ja', 'ko'];
+const VALID_FORMATS: readonly AsrOutputFormat[] = ['paragraphs', 'timestamps'];
+const VALID_SCENES: readonly AsrScenePreset[] = ['standard', 'live', 'noisy'];
+
+function parseLanguage(val: string | undefined): AsrLanguage {
+  return VALID_LANGUAGES.includes(val as AsrLanguage) ? (val as AsrLanguage) : 'auto';
+}
+
+function parseOutputFormat(val: string | undefined): AsrOutputFormat {
+  return VALID_FORMATS.includes(val as AsrOutputFormat) ? (val as AsrOutputFormat) : 'paragraphs';
+}
+
+function parseScene(val: string | undefined): AsrScenePreset {
+  return VALID_SCENES.includes(val as AsrScenePreset) ? (val as AsrScenePreset) : 'standard';
+}
+
 export const useTranscribeStore = create<TranscribeStore>((set, get) => ({
   modalOpen: false,
   status: null,
@@ -103,6 +122,7 @@ export const useTranscribeStore = create<TranscribeStore>((set, get) => ({
   selectedFilePath: null,
   language: 'auto',
   outputFormat: 'paragraphs',
+  scene: 'standard',
 
   transcribing: false,
   transcribeProgress: null,
@@ -126,7 +146,13 @@ export const useTranscribeStore = create<TranscribeStore>((set, get) => ({
           customFfmpegPath: raw['plugin.transcribe.customFfmpegPath'] || '',
           numThreads: Number.isFinite(threads) && threads >= 0 ? Math.min(16, Math.floor(threads)) : 0,
         };
-        set({ config: cfg, configLoaded: true });
+        set({
+          config: cfg,
+          configLoaded: true,
+          language: parseLanguage(raw['plugin.transcribe.language']),
+          outputFormat: parseOutputFormat(raw['plugin.transcribe.outputFormat']),
+          scene: parseScene(raw['plugin.transcribe.scene']),
+        });
       }
       const status = await api.asrGetStatus({
         customEnginePath: cfg.customEnginePath || null,
@@ -173,8 +199,18 @@ export const useTranscribeStore = create<TranscribeStore>((set, get) => ({
   setDownloadProgress: (p) => set({ downloadProgress: p }),
 
   setSelectedFilePath: (path) => set({ selectedFilePath: path, errorMsg: null }),
-  setLanguage: (lang) => set({ language: lang }),
-  setOutputFormat: (fmt) => set({ outputFormat: fmt }),
+  setLanguage: (lang) => {
+    set({ language: lang });
+    api.setSetting('plugin.transcribe.language', lang).catch(() => {});
+  },
+  setOutputFormat: (fmt) => {
+    set({ outputFormat: fmt });
+    api.setSetting('plugin.transcribe.outputFormat', fmt).catch(() => {});
+  },
+  setScene: (scene) => {
+    set({ scene });
+    api.setSetting('plugin.transcribe.scene', scene).catch(() => {});
+  },
 
   setTranscribing: (v) => set({ transcribing: v }),
   setTranscribeProgress: (p) => set({ transcribeProgress: p }),

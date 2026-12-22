@@ -20,6 +20,7 @@ import type {
   AsrDownloadProgress,
   AsrLanguage,
   AsrOutputFormat,
+  AsrScenePreset,
   AsrTranscribeProgress,
 } from '../../types';
 import { formatBytes, formatDuration, useTranscribeStore } from './useTranscribeStore';
@@ -41,6 +42,24 @@ const LANGUAGE_OPTIONS: { value: AsrLanguage; label: string }[] = [
 const FORMAT_OPTIONS: { value: AsrOutputFormat; label: string }[] = [
   { value: 'paragraphs', label: '自然分段' },
   { value: 'timestamps', label: '带时间戳' },
+];
+
+const SCENE_OPTIONS: { value: AsrScenePreset; label: string; hint: string }[] = [
+  {
+    value: 'standard',
+    label: '标准清晰',
+    hint: '适用于清晰口述、播客、访谈等常规录音',
+  },
+  {
+    value: 'live',
+    label: '现场演出',
+    hint: '已启用 95Hz 低频滤波、动态人声增强（抑掌声提轻声）与防场噪误切分',
+  },
+  {
+    value: 'noisy',
+    label: '嘈杂/远场',
+    hint: '适用于远距离收音或背景噪音较明显的会议与环境录音',
+  },
 ];
 
 function extractBaseName(filePath: string): string {
@@ -65,6 +84,7 @@ export function TranscribeModal({
   const selectedFilePath = useTranscribeStore((s) => s.selectedFilePath);
   const language = useTranscribeStore((s) => s.language);
   const outputFormat = useTranscribeStore((s) => s.outputFormat);
+  const scene = useTranscribeStore((s) => s.scene);
   const transcribing = useTranscribeStore((s) => s.transcribing);
   const transcribeProgress = useTranscribeStore((s) => s.transcribeProgress);
   const liveSegments = useTranscribeStore((s) => s.liveSegments);
@@ -80,6 +100,7 @@ export function TranscribeModal({
   const setSelectedFilePath = useTranscribeStore((s) => s.setSelectedFilePath);
   const setLanguage = useTranscribeStore((s) => s.setLanguage);
   const setOutputFormat = useTranscribeStore((s) => s.setOutputFormat);
+  const setScene = useTranscribeStore((s) => s.setScene);
   const setTranscribing = useTranscribeStore((s) => s.setTranscribing);
   const setTranscribeProgress = useTranscribeStore((s) => s.setTranscribeProgress);
   const appendLiveSegment = useTranscribeStore((s) => s.appendLiveSegment);
@@ -184,6 +205,7 @@ export function TranscribeModal({
         filePath: selectedFilePath,
         language,
         outputFormat,
+        scene,
         numThreads: config.numThreads > 0 ? config.numThreads : null,
         customEnginePath: config.customEnginePath || null,
         customFfmpegPath: config.customFfmpegPath || null,
@@ -405,6 +427,22 @@ export function TranscribeModal({
             </label>
 
             <label className="flex items-center gap-1.5 text-[12px] text-[var(--ink-secondary)]">
+              <span>场景</span>
+              <select
+                disabled={transcribing}
+                value={scene}
+                onChange={(e) => setScene(e.target.value as AsrScenePreset)}
+                className="px-2 py-1 rounded-md text-[12px] bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[var(--ink-primary)] disabled:opacity-50"
+              >
+                {SCENE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="flex items-center gap-1.5 text-[12px] text-[var(--ink-secondary)]">
               <span>排版</span>
               <select
                 disabled={transcribing}
@@ -442,6 +480,11 @@ export function TranscribeModal({
             </button>
           )}
         </div>
+
+        <p className="text-[11.5px] text-[var(--ink-muted)] leading-relaxed -mt-1">
+          {SCENE_OPTIONS.find((opt) => opt.value === scene)?.hint}
+          {language === 'auto' ? '；若主语种明确（如中文），手动指定语种可减少短句误判。' : '。'}
+        </p>
 
         {/* Progress Bar */}
         {transcribing && (

@@ -169,6 +169,7 @@ export type FontPreset = 'serif' | 'sans';
 
 export type AsrLanguage = 'auto' | 'zh' | 'en' | 'yue' | 'ja' | 'ko';
 export type AsrOutputFormat = 'paragraphs' | 'timestamps';
+export type AsrScenePreset = 'standard' | 'live' | 'noisy';
 
 export interface AsrAssetItemStatus {
   id: string;
@@ -206,6 +207,7 @@ export interface AsrTranscribeRequest {
   filePath: string;
   language?: AsrLanguage;
   outputFormat?: AsrOutputFormat;
+  scene?: AsrScenePreset;
   numThreads?: number | null;
   customEnginePath?: string | null;
   customFfmpegPath?: string | null;

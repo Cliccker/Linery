@@ -3,7 +3,7 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use regex::Regex;
@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::asr::assets::{
     resolve_engine_path, sense_voice_model_path, sense_voice_tokens_path, silero_vad_path,
 };
-use crate::asr::audio::decode_to_wav_16k_mono;
+use crate::asr::audio::{decode_to_wav_16k_mono, AsrScenePreset};
 use crate::asr::{
     AsrTranscribeProgress, AsrTranscribeRequest, AsrTranscribeResult, AsrTranscribeSegment,
 };
@@ -26,6 +26,55 @@ impl Drop for TempFileGuard {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VadTuning {
+    pub threshold: f32,
+    pub min_silence_duration: f32,
+    pub min_speech_duration: f32,
+    pub max_speech_duration: f32,
+}
+
+pub fn vad_tuning_for_scene(scene: AsrScenePreset) -> VadTuning {
+    match scene {
+        AsrScenePreset::Standard => VadTuning {
+            threshold: 0.40,
+            min_silence_duration: 0.75,
+            min_speech_duration: 0.25,
+            max_speech_duration: 15.0,
+        },
+        AsrScenePreset::Live => VadTuning {
+            threshold: 0.48,
+            min_silence_duration: 0.65,
+            min_speech_duration: 0.30,
+            max_speech_duration: 14.0,
+        },
+        AsrScenePreset::Noisy => VadTuning {
+            threshold: 0.55,
+            min_silence_duration: 0.60,
+            min_speech_duration: 0.30,
+            max_speech_duration: 12.0,
+        },
+    }
+}
+
+fn vad_line_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"^(\d+(?:\.\d+)?)\s*--\s*(\d+(?:\.\d+)?)\s*:\s*(.+)$")
+            .expect("valid vad line regex")
+    })
+}
+
+fn sense_voice_tag_regex() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"<\|[^|>]+\|>").expect("valid sensevoice tag regex"))
+}
+
+pub fn clean_asr_text(raw: &str) -> String {
+    let stripped = sense_voice_tag_regex().replace_all(raw, "");
+    stripped.trim().to_string()
+}
+
 pub fn parse_vad_asr_line(line: &str) -> Option<AsrTranscribeSegment> {
     let trimmed = line.trim();
     if trimmed.is_empty() {
@@ -33,11 +82,10 @@ pub fn parse_vad_asr_line(line: &str) -> Option<AsrTranscribeSegment> {
     }
     // Format from sherpa-onnx-vad-with-offline-asr:
     // "%.3f -- %.3f: %s"
-    let re = Regex::new(r"^(\d+(?:\.\d+)?)\s*--\s*(\d+(?:\.\d+)?)\s*:\s*(.+)$").ok()?;
-    let caps = re.captures(trimmed)?;
+    let caps = vad_line_regex().captures(trimmed)?;
     let start_sec = caps.get(1)?.as_str().parse::<f64>().ok()?;
     let end_sec = caps.get(2)?.as_str().parse::<f64>().ok()?;
-    let text = caps.get(3)?.as_str().trim().to_string();
+    let text = clean_asr_text(caps.get(3)?.as_str());
     if text.is_empty() {
         return None;
     }
@@ -58,6 +106,47 @@ pub fn format_timestamp(sec: f64) -> String {
     } else {
         format!("{:02}:{:02}", mins, secs)
     }
+}
+
+fn ends_with_punctuation(s: &str) -> bool {
+    matches!(
+        s.chars().last(),
+        Some(
+            '。' | '！'
+                | '？'
+                | '，'
+                | '、'
+                | '；'
+                | '：'
+                | '…'
+                | '—'
+                | '”'
+                | '’'
+                | '）'
+                | '》'
+                | '】'
+                | '.'
+                | '!'
+                | '?'
+                | ','
+                | ';'
+                | ':'
+                | ')'
+                | '"'
+                | '\''
+        )
+    )
+}
+
+fn is_cjk_char(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x3400..=0x4DBF
+            | 0x4E00..=0x9FFF
+            | 0xF900..=0xFAFF
+            | 0x3040..=0x30FF
+            | 0xAC00..=0xD7AF
+    )
 }
 
 pub fn format_segments_markdown(segments: &[AsrTranscribeSegment], output_format: &str) -> String {
@@ -89,18 +178,30 @@ pub fn format_segments_markdown(segments: &[AsrTranscribeSegment], output_format
         }
 
         if !current.is_empty() {
-            let last_is_ascii = current
-                .chars()
-                .last()
-                .map(|c| c.is_ascii_alphanumeric())
-                .unwrap_or(false);
-            let next_is_ascii = seg
-                .text
-                .chars()
-                .next()
-                .map(|c| c.is_ascii_alphanumeric())
-                .unwrap_or(false);
-            if last_is_ascii && next_is_ascii {
+            let last_char = current.chars().last();
+            let next_char = seg.text.chars().next();
+            let last_is_ascii = last_char.map(|c| c.is_ascii_alphanumeric()).unwrap_or(false);
+            let next_is_ascii = next_char.map(|c| c.is_ascii_alphanumeric()).unwrap_or(false);
+
+            if !ends_with_punctuation(&current) {
+                if last_char.map(is_cjk_char).unwrap_or(false)
+                    || next_char.map(is_cjk_char).unwrap_or(false)
+                {
+                    if gap >= 0.45 {
+                        current.push('，');
+                    }
+                } else if last_is_ascii && next_is_ascii {
+                    if gap >= 0.7 {
+                        current.push_str(", ");
+                    } else {
+                        current.push(' ');
+                    }
+                }
+            } else if last_is_ascii && next_is_ascii {
+                current.push(' ');
+            } else if matches!(last_char, Some('.' | '!' | '?' | ',' | ';' | ':'))
+                && next_is_ascii
+            {
                 current.push(' ');
             }
         }
@@ -162,12 +263,19 @@ where
         return Err(AppError::InvalidInput("所选音视频文件不存在".to_string()));
     }
 
+    let scene = AsrScenePreset::from_opt(req.scene.as_deref());
+    let vad = vad_tuning_for_scene(scene);
+
     on_progress(AsrTranscribeProgress {
         stage: "decoding".to_string(),
         percent: 5.0,
         duration_sec: None,
         latest_segment: None,
-        message: "正在读取音视频文件…".to_string(),
+        message: match scene {
+            AsrScenePreset::Live => "正在解码并增强现场人声…".to_string(),
+            AsrScenePreset::Noisy => "正在解码并优化远场人声…".to_string(),
+            AsrScenePreset::Standard => "正在解码并预处理音频…".to_string(),
+        },
     });
 
     let temp_wav = std::env::temp_dir().join(format!("linery-asr-{}.wav", Uuid::new_v4()));
@@ -177,6 +285,7 @@ where
         &input_path,
         &temp_wav,
         req.custom_ffmpeg_path.as_deref(),
+        scene,
     )?;
 
     if cancel_flag.load(Ordering::Relaxed) {
@@ -203,6 +312,19 @@ where
 
     let mut cmd = Command::new(&engine_bin);
     cmd.arg(format!("--silero-vad-model={}", vad_path.display()))
+        .arg(format!("--silero-vad-threshold={:.2}", vad.threshold))
+        .arg(format!(
+            "--silero-vad-min-silence-duration={:.2}",
+            vad.min_silence_duration
+        ))
+        .arg(format!(
+            "--silero-vad-min-speech-duration={:.2}",
+            vad.min_speech_duration
+        ))
+        .arg(format!(
+            "--silero-vad-max-speech-duration={:.1}",
+            vad.max_speech_duration
+        ))
         .arg(format!("--sense-voice-model={}", model_path.display()))
         .arg(format!("--tokens={}", tokens_path.display()))
         .arg("--sense-voice-use-itn=1")
@@ -325,6 +447,13 @@ mod tests {
         let with_colon = parse_vad_asr_line("12.500 -- 15.000: 时间：10:30 开始").unwrap();
         assert_eq!(with_colon.text, "时间：10:30 开始");
 
+        let with_tags = parse_vad_asr_line(
+            "20.000 -- 23.500: <|zh|><|HAPPY|><|Applause|><|withitn|>谢谢大家的掌声！",
+        )
+        .unwrap();
+        assert_eq!(with_tags.text, "谢谢大家的掌声！");
+
+        assert!(parse_vad_asr_line("25.000 -- 26.000: <|Applause|><|Laughter|>").is_none());
         assert!(parse_vad_asr_line("Creating recognizer ...").is_none());
         assert!(parse_vad_asr_line("   ").is_none());
     }
@@ -367,5 +496,36 @@ mod tests {
             para,
             "第一句话。紧接着第二句话。\n\n停顿较长后的新段落。"
         );
+    }
+
+    #[test]
+    fn test_format_segments_inserts_comma_between_unpunctuated_cjk_segments() {
+        let segs = vec![
+            AsrTranscribeSegment {
+                start_sec: 0.0,
+                end_sec: 2.0,
+                text: "今天现场来了很多朋友".to_string(),
+            },
+            AsrTranscribeSegment {
+                start_sec: 2.8,
+                end_sec: 5.0,
+                text: "特别感谢大家".to_string(),
+            },
+        ];
+        assert_eq!(
+            format_segments_markdown(&segs, "paragraphs"),
+            "今天现场来了很多朋友，特别感谢大家"
+        );
+    }
+
+    #[test]
+    fn test_vad_tuning_presets() {
+        let std_cfg = vad_tuning_for_scene(AsrScenePreset::Standard);
+        let live_cfg = vad_tuning_for_scene(AsrScenePreset::Live);
+        let noisy_cfg = vad_tuning_for_scene(AsrScenePreset::Noisy);
+
+        assert!(std_cfg.threshold < live_cfg.threshold);
+        assert!(live_cfg.threshold < noisy_cfg.threshold);
+        assert!(live_cfg.max_speech_duration <= 15.0);
     }
 }

@@ -48,6 +48,7 @@ pub struct AsrTranscribeRequest {
     pub file_path: String,
     pub language: Option<String>,
     pub output_format: Option<String>,
+    pub scene: Option<String>,
     pub num_threads: Option<u32>,
     pub custom_engine_path: Option<String>,
     pub custom_ffmpeg_path: Option<String>,
