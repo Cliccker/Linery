@@ -9,6 +9,9 @@ import type {
   FontPreset,
   SettingsTab,
   ThemePreference,
+  UpdateCheckResult,
+  UpdateDialogSource,
+  UpdaterEnvInfo,
   WorkspaceSnapshot,
 } from '../types';
 import { WELCOME_MARKDOWN } from '../lib/markdown';
@@ -95,6 +98,14 @@ interface AppStore {
   preferences: AppPreferences;
   enabledPlugins: Record<string, boolean>;
 
+  // Auto-Updater State
+  updaterEnv: UpdaterEnvInfo | null;
+  updateModalOpen: boolean;
+  updateModalSource: UpdateDialogSource;
+  updateChecking: boolean;
+  updateInfo: UpdateCheckResult | null;
+  updateCheckError: string | null;
+
   // Flomo Plugin State
   flomoMemos: FlomoMemo[];
   flomoTags: FlomoTagCount[];
@@ -142,6 +153,12 @@ interface AppStore {
   setPreferences: (patch: Partial<AppPreferences>) => void;
   setPluginEnabled: (pluginId: string, enabled: boolean) => void;
   hydratePlugins: (map: Record<string, boolean>) => void;
+
+  setUpdaterEnv: (env: UpdaterEnvInfo) => void;
+  setUpdateModalOpen: (open: boolean) => void;
+  beginUpdateCheck: (source: UpdateDialogSource) => void;
+  completeUpdateCheck: (result: UpdateCheckResult, source: UpdateDialogSource) => void;
+  failUpdateCheck: (errorMessage: string, source: UpdateDialogSource) => void;
 
   setFlomoMemos: (memos: FlomoMemo[]) => void;
   setFlomoTags: (tags: FlomoTagCount[]) => void;
@@ -232,6 +249,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
     defaultMode: 'wysiwyg',
     autoSaveEnabled: true,
     autoSaveDelayMs: 1200,
+    autoCheckUpdate: true,
     editorLineHeight: DEFAULT_EDITOR_LINE_HEIGHT,
     editorPageWidth: DEFAULT_EDITOR_PAGE_WIDTH,
     pandocPath: '',
@@ -246,6 +264,13 @@ export const useAppStore = create<AppStore>((set, get) => ({
   enabledPlugins: {
     flomo: false,
   },
+
+  updaterEnv: null,
+  updateModalOpen: false,
+  updateModalSource: 'startup',
+  updateChecking: false,
+  updateInfo: null,
+  updateCheckError: null,
 
   flomoMemos: [],
   flomoTags: [],
@@ -399,6 +424,32 @@ export const useAppStore = create<AppStore>((set, get) => ({
   hydratePlugins: (map) =>
     set((s) => ({
       enabledPlugins: { ...s.enabledPlugins, ...map },
+    })),
+
+  setUpdaterEnv: (updaterEnv) => set({ updaterEnv }),
+  setUpdateModalOpen: (updateModalOpen) => set({ updateModalOpen }),
+  beginUpdateCheck: (source) =>
+    set((s) => ({
+      updateChecking: true,
+      updateCheckError: null,
+      updateModalSource: source,
+      updateModalOpen: source === 'manual' ? true : s.updateModalOpen,
+    })),
+  completeUpdateCheck: (result, source) =>
+    set((s) => ({
+      updateChecking: false,
+      updateInfo: result,
+      updateCheckError: null,
+      updateModalSource: source,
+      updateModalOpen:
+        source === 'manual' ? true : result.available ? true : s.updateModalOpen,
+    })),
+  failUpdateCheck: (errorMessage, source) =>
+    set((s) => ({
+      updateChecking: false,
+      updateCheckError: errorMessage,
+      updateModalSource: source,
+      updateModalOpen: source === 'manual' ? true : s.updateModalOpen,
     })),
 
   setFlomoMemos: (flomoMemos) => set({ flomoMemos }),

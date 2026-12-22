@@ -142,6 +142,7 @@ export interface AppPreferences {
   defaultMode: EditorMode;
   autoSaveEnabled: boolean;
   autoSaveDelayMs: number;
+  autoCheckUpdate: boolean;
   editorLineHeight: number;
   editorPageWidth: number;
   pandocPath: string;
@@ -233,4 +234,33 @@ export interface AsrTranscribeResult {
   durationSec: number;
   elapsedSec: number;
   decoderUsed: string;
+}
+
+export type UpdateDialogSource = 'startup' | 'manual';
+
+export interface UpdaterEnvInfo {
+  currentVersion: string;
+  isPortable: boolean;
+  platform: string;
+  canAutoUpdate: boolean;
+}
+
+export interface UpdateCheckResult {
+  available: boolean;
+  currentVersion: string;
+  latestVersion: string;
+  publishedAt: string | null;
+  notes: string | null;
+  releaseUrl: string;
+  isPortable: boolean;
+  downloadSize: number | null;
+  canAutoInstall: boolean;
+}
+
+export interface UpdateProgressEvent {
+  stage: 'downloading' | 'verifying' | 'installing' | 'restarting' | string;
+  downloadedBytes: number;
+  totalBytes: number | null;
+  percent: number | null;
+  message: string;
 }

@@ -24,6 +24,9 @@ pub enum AppError {
     #[error("语音转写失败：{0}")]
     Asr(String),
 
+    #[error("{0}")]
+    Updater(String),
+
     #[error("授权验证失败：{0}")]
     McpAuth(String),
 
@@ -59,6 +62,7 @@ impl Serialize for AppError {
             AppError::Json(_) => "JSON_ERROR",
             AppError::Pandoc(_) => "PANDOC_ERROR",
             AppError::Asr(_) => "ASR_ERROR",
+            AppError::Updater(_) => "UPDATER_ERROR",
             AppError::McpAuth(_) => "MCP_AUTH_ERROR",
             AppError::McpProtocol(_) => "MCP_PROTOCOL_ERROR",
             AppError::Conflict(_) => "CONFLICT",

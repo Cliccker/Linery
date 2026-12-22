@@ -2,6 +2,7 @@ mod asr;
 mod error;
 mod flomo;
 mod pandoc;
+mod updater;
 mod workspace;
 
 use std::collections::BTreeMap;
@@ -30,6 +31,10 @@ use crate::flomo::sync::{
     update_flomo_memo, FlomoReconcileSummary, FlomoSyncSummary, FlomoUpdateResult,
 };
 use crate::pandoc::{detect_pandoc_env, export_with_pandoc, PandocEnvInfo, PandocExportRequest, PandocExportResult};
+use crate::updater::{
+    check_for_update, get_updater_env, install_pending_update, UpdateCheckResult, UpdaterEnvInfo,
+    UpdaterState,
+};
 use crate::workspace::{
     create_file, create_folder, delete_entry, open_workspace, read_document, rename_entry,
     stat_document_modified_ms, write_document_checked, DocumentPayload, SaveResult,
@@ -45,11 +50,14 @@ fn db_lock_error() -> AppError {
 
 struct AppState {
     db: Mutex<FlomoDb>,
+    app_data: PathBuf,
+    is_portable: bool,
     db_path: PathBuf,
     assets_dir: PathBuf,
     asr_dir: PathBuf,
     asr_download_cancel: Arc<AtomicBool>,
     asr_transcribe_cancel: Arc<AtomicBool>,
+    updater: Arc<UpdaterState>,
     watcher: Mutex<Option<RecommendedWatcher>>,
 }
 
@@ -715,6 +723,30 @@ fn cmd_asr_cancel_transcribe(state: State<'_, AppState>) {
     state.asr_transcribe_cancel.store(true, Ordering::Relaxed);
 }
 
+#[tauri::command]
+fn cmd_updater_get_env(app: AppHandle, state: State<'_, AppState>) -> UpdaterEnvInfo {
+    let ver = app.package_info().version.to_string();
+    get_updater_env(&ver, state.is_portable)
+}
+
+#[tauri::command]
+async fn cmd_updater_check(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<UpdateCheckResult> {
+    check_for_update(&app, &state.updater, state.is_portable).await
+}
+
+#[tauri::command]
+async fn cmd_updater_install(app: AppHandle, state: State<'_, AppState>) -> AppResult<()> {
+    install_pending_update(&app, &state.updater, &state.app_data, state.is_portable).await
+}
+
+#[tauri::command]
+fn cmd_updater_cancel(state: State<'_, AppState>) {
+    state.updater.cancel();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tracing_subscriber::fmt()
@@ -724,12 +756,14 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             // Portable mode: if a `data/` directory exists alongside the executable, store DB & assets there
             let portable_dir = std::env::current_exe()
                 .ok()
                 .and_then(|p| p.parent().map(|d| d.join("data")))
                 .filter(|d| d.is_dir());
+            let is_portable = portable_dir.is_some();
             let app_data = match portable_dir {
                 Some(dir) => dir,
                 None => app
@@ -755,11 +789,14 @@ pub fn run() {
 
             app.manage(AppState {
                 db: Mutex::new(db),
+                app_data,
+                is_portable,
                 db_path,
                 assets_dir,
                 asr_dir,
                 asr_download_cancel: Arc::new(AtomicBool::new(false)),
                 asr_transcribe_cancel: Arc::new(AtomicBool::new(false)),
+                updater: Arc::new(UpdaterState::default()),
                 watcher: Mutex::new(None),
             });
             Ok(())
@@ -798,6 +835,10 @@ pub fn run() {
             cmd_asr_delete_assets,
             cmd_asr_transcribe_file,
             cmd_asr_cancel_transcribe,
+            cmd_updater_get_env,
+            cmd_updater_check,
+            cmd_updater_install,
+            cmd_updater_cancel,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Linery Tauri application");

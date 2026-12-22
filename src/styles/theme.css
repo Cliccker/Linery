@@ -388,11 +388,82 @@ input[type="range"].ln-range:focus-visible {
   border-radius: 6px;
 }
 
+/* Native <progress> bar per Modern Web Guidance */
+progress.ln-progress {
+  appearance: none;
+  border: 0 solid;
+  overflow: clip;
+  container-type: inline-size;
+  inline-size: 100%;
+  block-size: 6px;
+  --progress-bar-radius: 999px;
+  --progress-bar-indeterminate-size: 32%;
+  --progress-bar-indeterminate-animation-duration: 1.5s;
+  border-radius: var(--progress-bar-radius);
+  background: var(--bg-subtle);
+}
+
+progress.ln-progress:dir(rtl) {
+  --progress-bar-indeterminate-animation: ln-progress-indeterminate
+    var(--progress-bar-indeterminate-animation-duration) infinite linear reverse;
+}
+
+progress.ln-progress:indeterminate {
+  --progress-bar-animation: var(
+    --progress-bar-indeterminate-animation,
+    ln-progress-indeterminate var(--progress-bar-indeterminate-animation-duration) infinite linear
+  );
+}
+
+progress.ln-progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+progress.ln-progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: var(--progress-bar-radius);
+  transition: inline-size 180ms ease;
+  animation: var(--progress-bar-animation, revert-rule);
+}
+
+progress.ln-progress::-moz-progress-bar {
+  background: var(--accent);
+  border-radius: var(--progress-bar-radius);
+  transition: inline-size 180ms ease;
+  animation: var(--progress-bar-animation, revert-rule);
+}
+
+@keyframes ln-progress-indeterminate {
+  from,
+  to {
+    inline-size: var(--progress-bar-indeterminate-size);
+    margin-right: auto;
+  }
+  from {
+    translate: -100%;
+  }
+  to {
+    translate: 100cqi;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+  }
+
+  progress.ln-progress {
+    --progress-bar-indeterminate-animation-duration: 10s;
+  }
+
+  progress.ln-progress::-webkit-progress-value {
+    animation-duration: var(--progress-bar-indeterminate-animation-duration) !important;
+  }
+
+  progress.ln-progress::-moz-progress-bar {
+    animation-duration: var(--progress-bar-indeterminate-animation-duration) !important;
   }
 }

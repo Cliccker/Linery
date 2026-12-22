@@ -18,8 +18,7 @@ import { useAppStore } from '../../stores/useAppStore';
 import { api, extractErrorMessage } from '../../lib/tauri';
 import { BUILTIN_PLUGINS } from '../../plugins/registry';
 import type { LineryPlugin, PluginLocalDataInfo } from '../../plugins/types';
-import { APP_NAME, APP_VERSION, GITHUB_RELEASES_URL } from '../../lib/appInfo';
-import { openUrl } from '@tauri-apps/plugin-opener';
+import { APP_NAME, APP_VERSION } from '../../lib/appInfo';
 import type { AppPreferences, PandocEnvInfo, SettingsTab, ThemePreference } from '../../types';
 
 const NAV_ITEMS: { id: SettingsTab; label: string; icon: typeof Palette }[] = [
@@ -44,13 +43,18 @@ const SHORTCUTS = [
   { keys: 'Ctrl / Cmd + Shift + F', desc: '切换 flomo 侧栏（启用插件时）' },
 ];
 
-export function SettingsModal() {
+interface SettingsModalProps {
+  onCheckUpdates: () => void;
+}
+
+export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
   const open = useAppStore((s) => s.settingsModalOpen);
   const tab = useAppStore((s) => s.settingsTab);
   const theme = useAppStore((s) => s.theme);
   const fontPreset = useAppStore((s) => s.fontPreset);
   const preferences = useAppStore((s) => s.preferences);
   const enabledPlugins = useAppStore((s) => s.enabledPlugins);
+  const updaterEnv = useAppStore((s) => s.updaterEnv);
 
   const setOpen = useAppStore((s) => s.setSettingsModalOpen);
   const setTab = useAppStore((s) => s.setSettingsTab);
@@ -662,17 +666,57 @@ export function SettingsModal() {
                 </div>
               </div>
 
-              <div className="p-3 rounded-lg bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] text-[12px] text-[var(--ink-secondary)] flex items-center justify-between gap-2">
-                <span>
-                  {APP_NAME} v{APP_VERSION} — 轻盈的创意写作工具
-                </span>
-                <button
-                  type="button"
-                  onClick={() => openUrl(GITHUB_RELEASES_URL)}
-                  className="text-[var(--accent)] hover:underline shrink-0"
-                >
-                  检查更新
-                </button>
+              <div className="rounded-xl p-3.5 bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[13px] font-semibold text-[var(--ink-primary)]">
+                        {APP_NAME}
+                      </span>
+                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-secondary)] tabular-nums font-mono">
+                        v{APP_VERSION}
+                      </span>
+                      {updaterEnv?.isPortable && (
+                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-secondary)]">
+                          便携版
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11.5px] text-[var(--ink-secondary)] mt-0.5">
+                      轻盈的创意写作工具
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      onCheckUpdates();
+                    }}
+                    className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-medium bg-[var(--bg-elevated)] border border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--accent)] transition-colors"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>检查更新</span>
+                  </button>
+                </div>
+
+                <div className="border-t border-[var(--border-hairline)] pt-2.5">
+                  <label className="flex items-center justify-between gap-4 cursor-pointer">
+                    <div>
+                      <div className="text-[12.5px] text-[var(--ink-primary)]">
+                        启动时自动检查更新
+                      </div>
+                      <div className="text-[11.5px] text-[var(--ink-secondary)]">
+                        发现新版本时启动弹出提示，关闭后仍可随时手动检查
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={preferences.autoCheckUpdate}
+                      onChange={(e) => updatePref('autoCheckUpdate', e.target.checked)}
+                      className="w-4 h-4 accent-[var(--accent)] shrink-0"
+                    />
+                  </label>
+                </div>
               </div>
             </section>
           )}

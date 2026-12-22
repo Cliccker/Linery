@@ -16,6 +16,8 @@ import type {
   PandocExportRequest,
   PandocExportResult,
   SaveResult,
+  UpdateCheckResult,
+  UpdaterEnvInfo,
   WorkspaceSnapshot,
 } from '../types';
 
@@ -144,4 +146,9 @@ export const api = {
   asrTranscribeFile: (req: AsrTranscribeRequest) =>
     invoke<AsrTranscribeResult>('cmd_asr_transcribe_file', { req }),
   asrCancelTranscribe: () => invoke<void>('cmd_asr_cancel_transcribe'),
+
+  updaterGetEnv: () => invoke<UpdaterEnvInfo>('cmd_updater_get_env'),
+  updaterCheck: () => invoke<UpdateCheckResult>('cmd_updater_check'),
+  updaterInstall: () => invoke<void>('cmd_updater_install'),
+  updaterCancel: () => invoke<void>('cmd_updater_cancel'),
 };

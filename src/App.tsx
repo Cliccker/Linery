@@ -13,6 +13,7 @@ import { LeftSidebar } from './components/Sidebar/LeftSidebar';
 import { EditorContainer, type EditorHandle } from './components/Editor/EditorContainer';
 import { ExportDialog } from './components/Export/ExportDialog';
 import { SettingsModal } from './components/Settings/SettingsModal';
+import { UpdateDialog } from './components/Update/UpdateDialog';
 import { QuickSwitcher } from './components/QuickSwitcher';
 import { StatusBar } from './components/StatusBar';
 import { BUILTIN_PLUGINS, getEnabledPlugins } from './plugins/registry';
@@ -47,6 +48,11 @@ export default function App() {
   const setExportModalOpen = useAppStore((s) => s.setExportModalOpen);
   const openSettingsModal = useAppStore((s) => s.openSettingsModal);
   const setQuickSwitcherOpen = useAppStore((s) => s.setQuickSwitcherOpen);
+  const setUpdaterEnv = useAppStore((s) => s.setUpdaterEnv);
+  const setUpdateModalOpen = useAppStore((s) => s.setUpdateModalOpen);
+  const beginUpdateCheck = useAppStore((s) => s.beginUpdateCheck);
+  const completeUpdateCheck = useAppStore((s) => s.completeUpdateCheck);
+  const failUpdateCheck = useAppStore((s) => s.failUpdateCheck);
   const cancelTypographyAdjust = useAppStore((s) => s.cancelTypographyAdjust);
   const showToast = useAppStore((s) => s.showToast);
 
@@ -64,6 +70,25 @@ export default function App() {
       }
     },
     [setWorkspace, showToast]
+  );
+
+  const handleCheckUpdates = useCallback(
+    async (source: 'startup' | 'manual') => {
+      if (useAppStore.getState().updateChecking) {
+        if (source === 'manual') {
+          setUpdateModalOpen(true);
+        }
+        return;
+      }
+      beginUpdateCheck(source);
+      try {
+        const result = await api.updaterCheck();
+        completeUpdateCheck(result, source);
+      } catch (err) {
+        failUpdateCheck(extractErrorMessage(err), source);
+      }
+    },
+    [beginUpdateCheck, completeUpdateCheck, failUpdateCheck, setUpdateModalOpen]
   );
 
   const handleSave = useCallback(
@@ -274,9 +299,20 @@ export default function App() {
 
   // Hydrate unified settings, plugin enabled states, and last workspace on startup
   useEffect(() => {
+    let startupUpdateTimer: number | null = null;
+    let disposed = false;
+
+    api
+      .updaterGetEnv()
+      .then((env) => {
+        if (!disposed) setUpdaterEnv(env);
+      })
+      .catch(() => {});
+
     api
       .getSettings()
       .then(async (settings) => {
+        if (disposed) return;
         if (settings.last_workspace) {
           refreshWorkspace(settings.last_workspace);
         }
@@ -293,6 +329,11 @@ export default function App() {
         if (settings['pref.autoSaveDelayMs']) {
           const parsed = Number(settings['pref.autoSaveDelayMs']);
           if (parsed >= 300) prefPatch.autoSaveDelayMs = parsed;
+        }
+        let autoCheckUpdate = true;
+        if (settings['pref.autoCheckUpdate'] !== undefined) {
+          autoCheckUpdate = settings['pref.autoCheckUpdate'] !== 'false';
+          prefPatch.autoCheckUpdate = autoCheckUpdate;
         }
         if (settings['pref.editorLineHeight']) {
           const parsed = Number(settings['pref.editorLineHeight']);
@@ -342,11 +383,28 @@ export default function App() {
             pluginMap[p.id] = p.defaultEnabled;
           }
         }
+        if (disposed) return;
         hydratePlugins(pluginMap);
+
+        // Silent startup auto-update check (delayed so initial writing canvas stays snappy)
+        if (autoCheckUpdate) {
+          startupUpdateTimer = window.setTimeout(() => {
+            if (!disposed) {
+              handleCheckUpdates('startup');
+            }
+          }, 1800);
+        }
       })
       .catch(() => {});
+
+    return () => {
+      disposed = true;
+      if (startupUpdateTimer !== null) {
+        window.clearTimeout(startupUpdateTimer);
+      }
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refreshWorkspace]);
+  }, [handleCheckUpdates, refreshWorkspace, setUpdaterEnv]);
 
   // Listen for external workspace filesystem events & window focus
   useEffect(() => {
@@ -516,6 +574,7 @@ export default function App() {
         onOpenWorkspace={handleOpenWorkspace}
         onSave={() => handleSave()}
         onSaveAs={() => handleSave({ saveAs: true })}
+        onCheckUpdates={() => handleCheckUpdates('manual')}
       />
 
       {externalConflict && (
@@ -594,7 +653,11 @@ export default function App() {
 
       {/* Core Modals */}
       <ExportDialog />
-      <SettingsModal />
+      <SettingsModal onCheckUpdates={() => handleCheckUpdates('manual')} />
+      <UpdateDialog
+        onManualRecheck={() => handleCheckUpdates('manual')}
+        onSaveBeforeUpdate={() => handleSave()}
+      />
       <QuickSwitcher onSelectFile={handleSelectFile} />
 
       {/* Enabled Plugin Modals */}

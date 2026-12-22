@@ -23,7 +23,6 @@ import { getEnabledPlugins } from '../plugins/registry';
 import {
   APP_NAME,
   APP_VERSION,
-  GITHUB_RELEASES_URL,
   GITHUB_REPO_URL,
 } from '../lib/appInfo';
 
@@ -33,6 +32,7 @@ interface TopbarProps {
   onOpenWorkspace: () => void;
   onSave: () => void;
   onSaveAs: () => void;
+  onCheckUpdates: () => void;
 }
 
 type OpenMenu = 'file' | 'about' | null;
@@ -43,6 +43,7 @@ export function Topbar({
   onOpenWorkspace,
   onSave,
   onSaveAs,
+  onCheckUpdates,
 }: TopbarProps) {
   const currentFileName = useAppStore((s) => s.currentFileName);
   const isDirty = useAppStore((s) => s.isDirty);
@@ -296,14 +297,13 @@ export function Topbar({
                 <button
                   type="button"
                   role="menuitem"
-                  onClick={() => runMenuAction(() => openUrl(GITHUB_RELEASES_URL))}
+                  onClick={() => runMenuAction(onCheckUpdates)}
                   className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-[var(--accent)] hover:bg-[var(--accent-soft)] font-medium transition-colors"
                 >
                   <span className="flex items-center gap-2">
                     <Download className="w-3.5 h-3.5" />
                     <span>检查更新</span>
                   </span>
-                  <ExternalLink className="w-3 h-3 opacity-75" />
                 </button>
 
                 <button
