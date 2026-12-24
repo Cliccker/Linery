@@ -20,6 +20,27 @@ import { Button, IconButton } from './components/ui';
 import { BUILTIN_PLUGINS, getEnabledPlugins } from './plugins/registry';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 
+function normalizePathForCompare(p: string): string {
+  return p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+}
+
+function isSameOrChildPath(filePath: string, entryPath: string): boolean {
+  const f = normalizePathForCompare(filePath);
+  const e = normalizePathForCompare(entryPath);
+  return f === e || f.startsWith(`${e}/`);
+}
+
+function rebaseRenamedPath(filePath: string, oldPath: string, newPath: string): string | null {
+  const fNorm = normalizePathForCompare(filePath);
+  const oNorm = normalizePathForCompare(oldPath);
+  if (fNorm === oNorm) return newPath;
+  if (fNorm.startsWith(`${oNorm}/`)) {
+    const suffix = filePath.slice(oldPath.replace(/[\\/]+$/, '').length);
+    return `${newPath.replace(/[\\/]+$/, '')}${suffix}`;
+  }
+  return null;
+}
+
 export default function App() {
   const workspace = useAppStore((s) => s.workspace);
   const currentFilePath = useAppStore((s) => s.currentFilePath);
@@ -27,6 +48,7 @@ export default function App() {
   const markdown = useAppStore((s) => s.markdown);
   const isDirty = useAppStore((s) => s.isDirty);
   const fontPreset = useAppStore((s) => s.fontPreset);
+  const focusMode = useAppStore((s) => s.focusMode);
   const preferences = useAppStore((s) => s.preferences);
   const typographyDraft = useAppStore((s) => s.typographyDraft);
   const enabledPlugins = useAppStore((s) => s.enabledPlugins);
@@ -144,26 +166,45 @@ export default function App() {
     [markSaved, refreshWorkspace, setExternalConflict, setSaving, showToast]
   );
 
+  const suppressExternalCheckRef = useRef(0);
+
   const checkExternalChange = useCallback(async () => {
     const state = useAppStore.getState();
-    if (!state.currentFilePath || state.isSaving) return;
+    if (suppressExternalCheckRef.current > 0 || !state.currentFilePath || state.isSaving) {
+      return;
+    }
+    const targetPath = state.currentFilePath;
 
     try {
-      const diskMtime = await api.statDocument(state.currentFilePath);
+      const diskMtime = await api.statDocument(targetPath);
+      if (
+        suppressExternalCheckRef.current > 0 ||
+        useAppStore.getState().currentFilePath !== targetPath
+      ) {
+        return;
+      }
       if (diskMtime === null) {
         setExternalConflict({ kind: 'deleted' });
         return;
       }
-      if (state.lastKnownModifiedMs !== null && diskMtime === state.lastKnownModifiedMs) {
+      const latest = useAppStore.getState();
+      if (latest.lastKnownModifiedMs !== null && diskMtime === latest.lastKnownModifiedMs) {
         return;
       }
-      const diskDoc = await api.readDocument(state.currentFilePath);
-      if (diskDoc.content === state.markdown) {
+      const diskDoc = await api.readDocument(targetPath);
+      if (
+        suppressExternalCheckRef.current > 0 ||
+        useAppStore.getState().currentFilePath !== targetPath
+      ) {
+        return;
+      }
+      const afterRead = useAppStore.getState();
+      if (diskDoc.content === afterRead.markdown) {
         setLastKnownModifiedMs(diskDoc.modifiedMs);
         setExternalConflict(null);
         return;
       }
-      if (!state.isDirty) {
+      if (!afterRead.isDirty) {
         loadDocument(diskDoc.path, diskDoc.name, diskDoc.content, diskDoc.modifiedMs);
         showToast('文档已被外部修改，已自动重新加载', 'info');
       } else {
@@ -264,17 +305,30 @@ export default function App() {
 
   const handleRenameEntry = useCallback(
     async (oldPath: string, newName: string) => {
+      suppressExternalCheckRef.current += 1;
       try {
         const newPath = await api.renameEntry(oldPath, newName);
-        if (currentFilePath === oldPath) {
-          markSaved(newPath, newName);
+        const latestState = useAppStore.getState();
+        if (latestState.currentFilePath) {
+          const rebased = rebaseRenamedPath(latestState.currentFilePath, oldPath, newPath);
+          if (rebased) {
+            const nextName =
+              normalizePathForCompare(latestState.currentFilePath) ===
+              normalizePathForCompare(oldPath)
+                ? newName
+                : latestState.currentFileName;
+            markSaved(rebased, nextName);
+            setExternalConflict(null);
+          }
         }
         if (workspace) await refreshWorkspace(workspace.rootPath);
       } catch (err) {
         showToast(extractErrorMessage(err), 'error');
+      } finally {
+        suppressExternalCheckRef.current = Math.max(0, suppressExternalCheckRef.current - 1);
       }
     },
-    [currentFilePath, markSaved, refreshWorkspace, showToast, workspace]
+    [markSaved, refreshWorkspace, setExternalConflict, showToast, workspace]
   );
 
   const handleDeleteEntry = useCallback(
@@ -286,18 +340,22 @@ export default function App() {
         cancelLabel: '取消',
       });
       if (!ok) return;
+      suppressExternalCheckRef.current += 1;
       try {
+        const latestPath = useAppStore.getState().currentFilePath;
         await api.deleteEntry(path);
-        if (currentFilePath === path) {
+        if (latestPath && isSameOrChildPath(latestPath, path)) {
           loadDocument(null, '未命名草稿.md', '');
         }
         if (workspace) await refreshWorkspace(workspace.rootPath);
         showToast(`已删除 ${name}`, 'info');
       } catch (err) {
         showToast(extractErrorMessage(err), 'error');
+      } finally {
+        suppressExternalCheckRef.current = Math.max(0, suppressExternalCheckRef.current - 1);
       }
     },
-    [currentFilePath, loadDocument, refreshWorkspace, showToast, workspace]
+    [loadDocument, refreshWorkspace, showToast, workspace]
   );
 
   // Hydrate unified settings, plugin enabled states, and last workspace on startup
@@ -370,6 +428,7 @@ export default function App() {
         // Hydrate plugin enabled states (with smooth migration for existing flomo users)
         const pluginMap: Record<string, boolean> = {};
         for (const p of BUILTIN_PLUGINS) {
+          p.hydrateSettings?.(settings);
           const key = `plugin.${p.id}.enabled`;
           if (settings[key] !== undefined) {
             pluginMap[p.id] = settings[key] === 'true';
@@ -653,6 +712,13 @@ export default function App() {
       </div>
 
       <StatusBar />
+
+      {/* Enabled Plugin Focus Mode Widgets */}
+      {focusMode &&
+        activePlugins.map((plugin) => {
+          const FocusWidgets = plugin.FocusWidgets;
+          return FocusWidgets ? <FocusWidgets key={plugin.id} /> : null;
+        })}
 
       {/* Core Modals */}
       <ExportDialog />

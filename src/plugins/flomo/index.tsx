@@ -1,4 +1,4 @@
-import { Check, PanelRight, Plus } from 'lucide-react';
+import { Check, PanelRight, Plus, StickyNote } from 'lucide-react';
 import { api } from '../../lib/tauri';
 import { useAppStore } from '../../stores/useAppStore';
 import { IconButton } from '../../components/ui';
@@ -101,6 +101,7 @@ export const flomoPlugin: LineryPlugin = {
     '接入 flomo 卡片：支持导入导出包、本地中文全文检索、云端增量同步、选中文本快速写入，以及卡片编辑与 #标签 渲染。',
   version: '0.2.0',
   defaultEnabled: false,
+  Icon: StickyNote,
   TopbarMenuItems: FlomoTopbarMenuItems,
   RightSidebarToggle: FlomoRightSidebarToggle,
   useRightSidebarControl: useFlomoRightSidebarControl,

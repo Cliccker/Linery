@@ -57,6 +57,7 @@ export const transcribePlugin: LineryPlugin = {
     '将本地音频或视频转写为带标点的文稿，所有处理均在本机离线完成，按需下载语音识别包即可使用。',
   version: '0.1.0',
   defaultEnabled: false,
+  Icon: AudioLines,
   TopbarMenuItems: TranscribeTopbarMenuItems,
   TopbarBusyDot: TranscribeBusyDot,
   SettingsSection: TranscribePluginSettings,

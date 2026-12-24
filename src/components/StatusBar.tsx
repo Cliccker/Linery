@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Monitor, Moon, Sun, Type } from 'lucide-react';
 import { useAppStore } from '../stores/useAppStore';
 import { computeWordStats } from '../lib/markdown';
+import { getEnabledPlugins } from '../plugins/registry';
 import { IconButton } from './ui';
 import type { ThemePreference } from '../types';
 
@@ -14,10 +15,15 @@ export function StatusBar() {
   const focusMode = useAppStore((s) => s.focusMode);
   const theme = useAppStore((s) => s.theme);
   const fontPreset = useAppStore((s) => s.fontPreset);
+  const enabledPlugins = useAppStore((s) => s.enabledPlugins);
   const setTheme = useAppStore((s) => s.setTheme);
   const setFontPreset = useAppStore((s) => s.setFontPreset);
 
   const stats = useMemo(() => computeWordStats(markdown), [markdown]);
+  const statusBarPlugins = useMemo(
+    () => getEnabledPlugins(enabledPlugins).filter((p) => Boolean(p.StatusBarWidgets)),
+    [enabledPlugins]
+  );
 
   const cycleTheme = () => {
     const order: ThemePreference[] = ['system', 'light', 'dark'];
@@ -55,6 +61,11 @@ export function StatusBar() {
       </div>
 
       <div className="flex items-center gap-1.5">
+        {statusBarPlugins.map((plugin) => {
+          const Widget = plugin.StatusBarWidgets;
+          return Widget ? <Widget key={plugin.id} /> : null;
+        })}
+
         <IconButton
           onClick={() => setFontPreset(fontPreset === 'serif' ? 'sans' : 'serif')}
           title="切换正文字体"

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { confirm } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import {
+  ArrowLeft,
+  ChevronRight,
   Download,
   ExternalLink,
   HardDrive,
@@ -121,6 +123,7 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
   const [pluginDataMap, setPluginDataMap] = useState<Record<string, PluginLocalDataInfo>>({});
   const [pluginDataLoading, setPluginDataLoading] = useState(false);
   const [clearingPluginId, setClearingPluginId] = useState<string | null>(null);
+  const [selectedPluginId, setSelectedPluginId] = useState<string | null>(null);
   const [pendingDisable, setPendingDisable] = useState<{
     plugin: LineryPlugin;
     info: PluginLocalDataInfo;
@@ -169,6 +172,7 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
     if (!open) {
       lastDetectedPandocPathRef.current = null;
       pluginDataLoadedRef.current = false;
+      setSelectedPluginId(null);
     }
   }, [open]);
 
@@ -208,6 +212,9 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
   };
 
   const applyPluginToggle = (plugin: LineryPlugin, next: boolean) => {
+    if (!next) {
+      plugin.onDisable?.();
+    }
     setPluginEnabled(plugin.id, next);
     api.setSetting(`plugin.${plugin.id}.enabled`, String(next)).catch(() => {});
     showToast(`${next ? '已启用' : '已关闭'}插件：${plugin.name}`, 'info');
@@ -242,6 +249,7 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
       setClearingPluginId(plugin.id);
       try {
         const msg = await plugin.clearLocalData();
+        plugin.onDisable?.();
         setPluginEnabled(plugin.id, false);
         api.setSetting(`plugin.${plugin.id}.enabled`, 'false').catch(() => {});
         showToast(msg || `已关闭「${plugin.name}」并清理本地数据`, 'info');
@@ -323,7 +331,10 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                   key={item.id}
                   type="button"
                   aria-current={active ? 'page' : undefined}
-                  onClick={() => setTab(item.id)}
+                  onClick={() => {
+                    setTab(item.id);
+                    setSelectedPluginId(null);
+                  }}
                   className={`flex items-center gap-2 px-2.5 py-2 rounded-lg text-[13px] text-left transition-colors cursor-pointer ${
                     active
                       ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
@@ -578,112 +589,205 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
               </section>
             )}
 
-            {tab === 'plugins' && (
-              <section className="flex flex-col gap-3">
-                <div>
-                  <h2 className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
-                    已安装插件
-                  </h2>
-                  <p className="text-[12px] text-[var(--ink-secondary)] mt-0.5">
-                    按需启用扩展功能，停用后将隐藏对应入口。
-                  </p>
-                </div>
+            {tab === 'plugins' && (() => {
+              const selectedPlugin = selectedPluginId
+                ? BUILTIN_PLUGINS.find((p) => p.id === selectedPluginId) ?? null
+                : null;
+              const enabledCount = BUILTIN_PLUGINS.filter(
+                (p) => enabledPlugins[p.id] ?? p.defaultEnabled
+              ).length;
 
-                {BUILTIN_PLUGINS.map((plugin) => {
-                  const isEnabled = enabledPlugins[plugin.id] ?? plugin.defaultEnabled;
-                  const SettingsSection = plugin.SettingsSection;
-                  return (
-                    <div
-                      key={plugin.id}
-                      className="rounded-xl p-4 bg-[var(--bg-sidebar)] border border-[var(--border-hairline)]"
-                    >
+              if (selectedPlugin) {
+                const isEnabled =
+                  enabledPlugins[selectedPlugin.id] ?? selectedPlugin.defaultEnabled;
+                const SettingsSection = selectedPlugin.SettingsSection;
+                const PluginIcon = selectedPlugin.Icon ?? Puzzle;
+                const localInfo = pluginDataMap[selectedPlugin.id];
+                const isClearing = clearingPluginId === selectedPlugin.id;
+
+                return (
+                  <section className="flex flex-col gap-3">
+                    <div>
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        icon={<ArrowLeft className="w-3.5 h-3.5" />}
+                        onClick={() => setSelectedPluginId(null)}
+                        className="-ml-1.5"
+                      >
+                        返回插件列表
+                      </Button>
+                    </div>
+
+                    <div className="rounded-xl p-4 bg-[var(--bg-sidebar)] border border-[var(--border-hairline)]">
                       <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <span className="text-[14px] font-semibold text-[var(--ink-primary)]">
-                              {plugin.name}
-                            </span>
-                            <span className="ln-badge tabular-nums font-mono">
-                              v{plugin.version}
-                            </span>
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div
+                            className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
+                              isEnabled
+                                ? 'bg-[var(--accent-soft)] border-[var(--accent)]/25 text-[var(--accent)]'
+                                : 'bg-[var(--bg-canvas)] border-[var(--border-hairline)] text-[var(--ink-muted)]'
+                            }`}
+                          >
+                            <PluginIcon className="w-4 h-4" aria-hidden="true" />
                           </div>
-                          <p className="text-[12px] text-[var(--ink-secondary)] mt-1 leading-relaxed">
-                            {plugin.description}
-                          </p>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h2 className="text-[14px] font-semibold text-[var(--ink-primary)]">
+                                {selectedPlugin.name}
+                              </h2>
+                              <span className="ln-badge tabular-nums font-mono">
+                                v{selectedPlugin.version}
+                              </span>
+                              {isEnabled && (
+                                <span className="ln-badge !bg-[var(--sage-soft)] !border-[var(--sage-border)] !text-[var(--sage)]">
+                                  已启用
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[12px] text-[var(--ink-secondary)] mt-1 leading-relaxed">
+                              {selectedPlugin.description}
+                            </p>
+                          </div>
                         </div>
 
                         <Switch
                           checked={isEnabled}
-                          onChange={(checked) => togglePlugin(plugin.id, checked)}
-                          ariaLabel={`启用或停用 ${plugin.name}`}
-                          className="mt-0.5"
+                          onChange={(checked) => togglePlugin(selectedPlugin.id, checked)}
+                          ariaLabel={`启用或停用 ${selectedPlugin.name}`}
+                          className="mt-1 shrink-0"
                         />
                       </div>
 
-                      {isEnabled && SettingsSection && <SettingsSection />}
-                    </div>
-                  );
-                })}
-
-                {/* Unified Plugin Local Data Management */}
-                <div className="rounded-xl p-4 bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <h3 className="text-[13px] font-semibold text-[var(--ink-primary)] flex items-center gap-1.5">
-                        <HardDrive className="w-3.5 h-3.5 text-[var(--ink-secondary)]" />
-                        <span>插件本地数据</span>
-                      </h3>
-                      <p className="text-[11.5px] text-[var(--ink-muted)] mt-0.5">
-                        集中查看并清理各插件下载或导入到本地的数据。
-                      </p>
-                    </div>
-                    <Button
-                      variant="default"
-                      size="xs"
-                      loading={pluginDataLoading}
-                      icon={<RefreshCw className="w-3 h-3" />}
-                      onClick={() => refreshPluginData()}
-                    >
-                      刷新
-                    </Button>
-                  </div>
-
-                  <div className="divide-y divide-[var(--border-hairline)] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] overflow-hidden">
-                    {BUILTIN_PLUGINS.filter((p) => Boolean(p.getLocalDataInfo)).map((plugin) => {
-                      const info = pluginDataMap[plugin.id];
-                      const isClearing = clearingPluginId === plugin.id;
-                      return (
-                        <div
-                          key={plugin.id}
-                          className="flex items-center justify-between gap-3 px-3 py-2.5 text-[12px]"
-                        >
-                          <div className="min-w-0">
-                            <div className="font-medium text-[var(--ink-primary)]">
-                              {plugin.name}
-                            </div>
-                            <div className="text-[11.5px] text-[var(--ink-muted)] mt-0.5 tabular-nums">
-                              {info ? info.summary : '正在读取…'}
-                            </div>
+                      {SettingsSection ? (
+                        isEnabled ? (
+                          <SettingsSection />
+                        ) : (
+                          <div className="mt-3 pt-3 border-t border-[var(--border-hairline)] text-[12px] text-[var(--ink-muted)]">
+                            启用右上角开关后，即可配置该插件的详细选项。
                           </div>
-                          {plugin.clearLocalData && (
+                        )
+                      ) : null}
+                    </div>
+
+                    {selectedPlugin.getLocalDataInfo && (
+                      <div className="rounded-xl px-4 py-3 bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-[12.5px] font-medium text-[var(--ink-primary)] flex items-center gap-1.5">
+                            <HardDrive className="w-3.5 h-3.5 text-[var(--ink-secondary)]" />
+                            <span>本地数据占用</span>
+                          </div>
+                          <div className="text-[11.5px] text-[var(--ink-muted)] mt-0.5 tabular-nums">
+                            {localInfo ? localInfo.summary : '正在读取…'}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <Button
+                            variant="default"
+                            size="xs"
+                            loading={pluginDataLoading}
+                            icon={<RefreshCw className="w-3 h-3" />}
+                            onClick={() => refreshPluginData()}
+                          >
+                            刷新
+                          </Button>
+                          {selectedPlugin.clearLocalData && (
                             <Button
                               variant="danger-outline"
                               size="xs"
                               loading={isClearing}
-                              disabled={!info?.hasData}
+                              disabled={!localInfo?.hasData}
                               icon={<Trash2 className="w-3 h-3" />}
-                              onClick={() => handleClearPluginData(plugin)}
+                              onClick={() => handleClearPluginData(selectedPlugin)}
                             >
                               {isClearing ? '清理中…' : '清理数据'}
                             </Button>
                           )}
                         </div>
+                      </div>
+                    )}
+                  </section>
+                );
+              }
+
+              return (
+                <section className="flex flex-col gap-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h2 className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
+                          已安装插件
+                        </h2>
+                        <span className="ln-badge tabular-nums">
+                          已启用 {enabledCount} / {BUILTIN_PLUGINS.length}
+                        </span>
+                      </div>
+                      <p className="text-[12px] text-[var(--ink-secondary)] mt-0.5">
+                        按需开启扩展能力，点击插件条目可进入独立设置页。
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    {BUILTIN_PLUGINS.map((plugin) => {
+                      const isEnabled = enabledPlugins[plugin.id] ?? plugin.defaultEnabled;
+                      const PluginIcon = plugin.Icon ?? Puzzle;
+                      return (
+                        <div
+                          key={plugin.id}
+                          className="rounded-xl px-3.5 py-3 bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] hover:border-[var(--border-strong)] transition-colors flex items-center justify-between gap-3"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setSelectedPluginId(plugin.id)}
+                            className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                          >
+                            <div
+                              className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
+                                isEnabled
+                                  ? 'bg-[var(--accent-soft)] border-[var(--accent)]/25 text-[var(--accent)]'
+                                  : 'bg-[var(--bg-canvas)] border-[var(--border-hairline)] text-[var(--ink-muted)]'
+                              }`}
+                            >
+                              <PluginIcon className="w-4 h-4" aria-hidden="true" />
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-2">
+                                <span className="text-[13.5px] font-semibold text-[var(--ink-primary)] truncate">
+                                  {plugin.name}
+                                </span>
+                                <span className="ln-badge tabular-nums font-mono shrink-0">
+                                  v{plugin.version}
+                                </span>
+                              </div>
+                              <p className="text-[12px] text-[var(--ink-secondary)] mt-0.5 line-clamp-1">
+                                {plugin.description}
+                              </p>
+                            </div>
+                          </button>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <IconButton
+                              onClick={() => setSelectedPluginId(plugin.id)}
+                              title={`${plugin.name}设置`}
+                              aria-label={`打开 ${plugin.name} 设置`}
+                              className="w-7 h-7 text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                            >
+                              <ChevronRight className="w-4 h-4" aria-hidden="true" />
+                            </IconButton>
+                            <Switch
+                              checked={isEnabled}
+                              onChange={(checked) => togglePlugin(plugin.id, checked)}
+                              ariaLabel={`启用或停用 ${plugin.name}`}
+                            />
+                          </div>
+                        </div>
                       );
                     })}
                   </div>
-                </div>
-              </section>
-            )}
+                </section>
+              );
+            })()}
 
             {tab === 'shortcuts' && (
               <section className="flex flex-col gap-3">

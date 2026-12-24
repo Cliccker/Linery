@@ -26,6 +26,8 @@ export interface LineryPlugin {
   description: string;
   version: string;
   defaultEnabled: boolean;
+  /** Optional icon component used in the compact plugin directory and detail header. */
+  Icon?: ComponentType<{ className?: string }>;
   /** Renders menu items inside the Topbar "插件 ▾" categorical menu when enabled. */
   TopbarMenuItems?: ComponentType<{ onCloseMenu: () => void }>;
   /** Renders a subtle status dot inside the "插件 ▾" trigger when a background task is active. */
@@ -35,11 +37,19 @@ export interface LineryPlugin {
   /** Optional hook/getter for exposing right-sidebar toggle inside "视图 ▾" menu. */
   useRightSidebarControl?: () => PluginRightSidebarControl;
   RightSidebar?: ComponentType<{ onInsertMarkdown: (md: string) => void }>;
+  /** Renders compact inline controls in the bottom StatusBar when enabled. */
+  StatusBarWidgets?: ComponentType;
+  /** Renders low-distraction floating widgets on the canvas during Focus Mode when enabled. */
+  FocusWidgets?: ComponentType;
   SettingsSection?: ComponentType;
   OverlayModals?: ComponentType<{
     onInsertMarkdown?: (md: string) => void;
     onCreateDocumentWithContent?: (title: string, md: string) => void;
   }>;
+  /** Hydrates plugin-owned lightweight settings from app_settings on startup. */
+  hydrateSettings?: (settings: Record<string, string>) => void;
+  /** Cleanup hook invoked when the user disables the plugin in Settings. */
+  onDisable?: () => void;
   getEditorContextMenuItems?: (ctx: { selectedText: string }) => EditorContextMenuItem[];
   getLocalDataInfo?: () => Promise<PluginLocalDataInfo>;
   clearLocalData?: () => Promise<string | void>;

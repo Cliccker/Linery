@@ -1,6 +1,6 @@
 [package]
 name = "linery"
-version = "0.4.5"
+version = "0.5.0"
 description = "Linery — 轻盈的创意写作工具"
 authors = ["Linery"]
 edition = "2021"
@@ -47,3 +47,10 @@ tar = "0.4"
 
 [dev-dependencies]
 tempfile = "3"
+
+# Slim local dev builds on Windows MSVC (cuts target/ PDB bloat by ~75% while preserving line numbers)
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
