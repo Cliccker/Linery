@@ -14,6 +14,7 @@ import { useAppStore } from '../../stores/useAppStore';
 import { api, extractErrorMessage } from '../../lib/tauri';
 import { APP_NAME, APP_VERSION, GITHUB_RELEASES_URL } from '../../lib/appInfo';
 import { Button, IconButton } from '../ui';
+import { ReleaseNotesMarkdown } from './ReleaseNotesMarkdown';
 import type { UpdateProgressEvent } from '../../types';
 
 interface UpdateDialogProps {
@@ -291,8 +292,8 @@ export function UpdateDialog({
             </div>
 
             {info.notes && (
-              <div className="ln-scroll max-h-[180px] overflow-y-auto rounded-lg bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] p-3 text-[12.5px] text-[var(--ink-secondary)] whitespace-pre-wrap leading-relaxed">
-                {info.notes}
+              <div className="ln-scroll max-h-[200px] overflow-y-auto rounded-lg bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] p-3 text-[12.5px] text-[var(--ink-secondary)]">
+                <ReleaseNotesMarkdown markdown={info.notes} />
               </div>
             )}
 

@@ -299,14 +299,6 @@ fn parse_github_release_to_portable(
     })
 }
 
-#[cfg(test)]
-pub async fn fetch_portable_asset(
-    manifest_url: &str,
-    fallback_api_url: Option<&str>,
-) -> AppResult<PortableUpdateAsset> {
-    fetch_portable_asset_from_candidates(&[manifest_url], fallback_api_url).await
-}
-
 pub async fn fetch_portable_asset_from_candidates(
     manifest_urls: &[&str],
     fallback_api_url: Option<&str>,
@@ -704,6 +696,7 @@ pub fn extract_portable_exe_from_zip(zip_path: &Path, dest_exe_path: &Path) -> A
     Ok(())
 }
 
+#[cfg(any(target_os = "windows", test))]
 pub fn write_portable_swap_script(script_path: &Path) -> AppResult<()> {
     let script = r#"param(
   [int]$ParentPid,
