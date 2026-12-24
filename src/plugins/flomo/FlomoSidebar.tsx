@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../../stores/useAppStore';
 import { api, extractErrorMessage } from '../../lib/tauri';
+import { Button, IconButton } from '../../components/ui';
 import type { FlomoMemo } from '../../types';
 import { FlomoNoteEditor } from './FlomoNoteEditor';
 
@@ -231,50 +232,50 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
         </div>
 
         <div className="flex items-center gap-1">
-          <button
-            type="button"
+          <IconButton
+            tactile
+            tone="dirty"
             onClick={() => openFlomoComposer('')}
             title="新建 flomo 卡片"
             aria-label="新建 flomo 卡片"
-            className="p-1.5 rounded-md text-[var(--accent)] hover:bg-[var(--accent-soft)] transition-colors"
+            className="w-7 h-7 rounded-md"
           >
             <Plus className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
+          </IconButton>
+          <IconButton
             disabled={syncing}
+            aria-busy={syncing || undefined}
             onClick={handleSyncIncremental}
             title="同步云端卡片"
             aria-label="同步云端卡片"
-            className="p-1.5 rounded-md text-[var(--ink-secondary)] hover:text-[var(--accent)] hover:bg-[var(--bg-subtle)] disabled:opacity-50 transition-colors"
+            className="p-1.5"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
-          </button>
-          <button
-            type="button"
+          </IconButton>
+          <IconButton
             disabled={importing}
+            aria-busy={importing || undefined}
             onClick={handleImportZip}
             title="导入导出包 (.zip / .html)"
             aria-label="导入导出包"
-            className="p-1.5 rounded-md text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] disabled:opacity-50 transition-colors"
+            className="p-1.5"
           >
             <FileArchive className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
+          </IconButton>
+          <IconButton
             onClick={() => openSettingsModal('plugins')}
             title="打开插件设置"
             aria-label="打开插件设置"
-            className="p-1.5 rounded-md text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
+            className="p-1.5"
           >
             <Settings2 className="w-3.5 h-3.5" />
-          </button>
+          </IconButton>
         </div>
       </div>
 
-      {/* Search Bar */}
+      {/* Search Bar (凹入搜索框) */}
       <div className="px-3 py-2 border-b border-[var(--border-hairline)]">
-        <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-hairline)] focus-within:border-[var(--accent)]">
+        <div className="ln-input-wrap flex items-center gap-1.5 px-2.5 py-1.5">
           <Search className="w-3.5 h-3.5 text-[var(--ink-muted)] shrink-0" />
           <input
             type="search"
@@ -284,14 +285,13 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
             className="flex-1 min-w-0 bg-transparent text-[12.5px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] outline-none"
           />
           {search && (
-            <button
-              type="button"
+            <IconButton
               onClick={() => setFlomoSearch('')}
               aria-label="清空搜索"
-              className="text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+              className="p-0.5 rounded"
             >
               <X className="w-3 h-3" />
-            </button>
+            </IconButton>
           )}
         </div>
 
@@ -337,11 +337,8 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
             return (
               <article
                 key={memo.id}
-                className={`group rounded-lg p-3 bg-[var(--bg-elevated)] border transition-colors ${
-                  isEditing
-                    ? 'border-[var(--accent)]'
-                    : 'border-[var(--border-hairline)] hover:border-[var(--border-strong)]'
-                }`}
+                data-selected={isEditing ? 'true' : undefined}
+                className="ln-card-interactive group rounded-lg p-3"
               >
                 <div className="flex items-center justify-between gap-2 mb-1.5">
                   <time className="text-[11px] text-[var(--ink-muted)] tabular-nums">
@@ -350,66 +347,68 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
 
                   {isEditing ? (
                     <div className="flex items-center gap-1">
-                      <button
-                        type="button"
+                      <Button
+                        variant="ghost"
+                        size="xs"
                         disabled={savingEdit}
                         onClick={cancelEditMemo}
-                        className="px-2 py-0.5 rounded text-[11px] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
                       >
                         取消
-                      </button>
-                      <button
-                        type="button"
-                        disabled={savingEdit || !editingText.trim()}
+                      </Button>
+                      <Button
+                        variant="primary"
+                        size="xs"
+                        loading={savingEdit}
+                        disabled={!editingText.trim()}
+                        icon={<Check className="w-3 h-3" />}
                         onClick={saveEditMemo}
-                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white"
                       >
-                        <Check className="w-3 h-3" />
-                        <span>{savingEdit ? '保存中…' : '保存'}</span>
-                      </button>
+                        {savingEdit ? '保存中…' : '保存'}
+                      </Button>
                     </div>
                   ) : (
-                    <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button
-                        type="button"
+                    <div className="ln-hover-actions flex items-center gap-0.5">
+                      <IconButton
                         onClick={() => startEditMemo(memo)}
                         title="编辑卡片"
-                        className="p-1 rounded hover:bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--accent)]"
+                        aria-label="编辑卡片"
+                        className="p-1"
                       >
                         <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
+                      </IconButton>
+                      <IconButton
                         onClick={() => insertAsQuote(memo)}
                         title="插入为引用"
-                        className="p-1 rounded hover:bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--accent)]"
+                        aria-label="插入为引用"
+                        className="p-1"
                       >
                         <Quote className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
+                      </IconButton>
+                      <IconButton
                         onClick={() => insertPlainMd(memo)}
                         title="插入正文"
-                        className="p-1 rounded hover:bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                        aria-label="插入正文"
+                        className="p-1"
                       >
                         <ArrowDownToLine className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
+                      </IconButton>
+                      <IconButton
                         onClick={() => copyMemo(memo)}
                         title="复制内容"
-                        className="p-1 rounded hover:bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                        aria-label="复制内容"
+                        className="p-1"
                       >
                         <Copy className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
+                      </IconButton>
+                      <IconButton
+                        tone="danger"
                         onClick={() => deleteLocalMemo(memo)}
                         title="移除本地卡片"
-                        className="p-1 rounded hover:bg-[var(--bg-subtle)] text-[var(--ink-muted)] hover:text-[var(--danger)]"
+                        aria-label="移除本地卡片"
+                        className="p-1"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      </IconButton>
                     </div>
                   )}
                 </div>
@@ -494,22 +493,24 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
                 : '暂无 flomo 卡片。可导入导出包，或在「设置 → 插件」配置云端同步。'}
             </p>
             {!search && !selectedTag && (
-              <div className="flex flex-col gap-1.5 w-full max-w-[200px]">
-                <button
-                  type="button"
-                  disabled={importing}
+              <div className="flex flex-col gap-2 w-full max-w-[200px]">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={importing}
                   onClick={handleImportZip}
-                  className="py-1.5 px-3 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[12.5px] font-medium transition-colors"
+                  className="w-full"
                 >
                   {importing ? '导入中…' : '导入导出包'}
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  variant="default"
+                  size="sm"
                   onClick={() => openSettingsModal('plugins')}
-                  className="py-1.5 px-3 rounded-md border border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--ink-primary)] text-[12.5px] transition-colors"
+                  className="w-full"
                 >
                   配置云端同步
-                </button>
+                </Button>
               </div>
             )}
           </div>

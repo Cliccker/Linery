@@ -5,26 +5,48 @@ import { TranscribeModal } from './TranscribeModal';
 import { TranscribePluginSettings } from './TranscribePluginSettings';
 import { formatBytes, useTranscribeStore } from './useTranscribeStore';
 
-function TranscribeTopbarButton() {
-  const modalOpen = useTranscribeStore((s) => s.modalOpen);
+function TranscribeTopbarMenuItems({ onCloseMenu }: { onCloseMenu: () => void }) {
   const transcribing = useTranscribeStore((s) => s.transcribing);
   const setModalOpen = useTranscribeStore((s) => s.setModalOpen);
 
   return (
     <button
       type="button"
-      onClick={() => setModalOpen(true)}
-      title="音视频转文字"
-      aria-label="打开音视频转文字"
-      className={`flex items-center gap-1 px-2 py-1 rounded-md text-[12px] transition-colors ${
-        modalOpen || transcribing
-          ? 'text-[var(--accent)] bg-[var(--accent-soft)]'
-          : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]'
-      }`}
+      role="menuitem"
+      onClick={() => {
+        onCloseMenu();
+        setModalOpen(true);
+      }}
+      className="ln-menu-item"
     >
-      <AudioLines className={`w-4 h-4 ${transcribing ? 'animate-pulse' : ''}`} />
-      <span className="hidden md:inline">{transcribing ? '转写中' : '转文字'}</span>
+      <span className="flex items-center gap-2">
+        <AudioLines
+          className={`w-3.5 h-3.5 ${
+            transcribing ? 'text-[var(--accent)] animate-pulse' : 'text-[var(--ink-muted)]'
+          }`}
+          aria-hidden="true"
+        />
+        <span>音视频转文字</span>
+      </span>
+      {transcribing && (
+        <span className="ln-badge !text-[var(--accent)] !border-[var(--accent)]/30 !bg-[var(--accent-soft)]">
+          转写中…
+        </span>
+      )}
     </button>
+  );
+}
+
+function TranscribeBusyDot() {
+  const transcribing = useTranscribeStore((s) => s.transcribing);
+  const downloading = useTranscribeStore((s) => s.downloading);
+  if (!transcribing && !downloading) return null;
+  return (
+    <span
+      title={transcribing ? '音视频转写进行中' : '语音识别包下载中'}
+      aria-hidden="true"
+      className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] animate-pulse shrink-0"
+    />
   );
 }
 
@@ -35,7 +57,8 @@ export const transcribePlugin: LineryPlugin = {
     '将本地音频或视频转写为带标点的文稿，所有处理均在本机离线完成，按需下载语音识别包即可使用。',
   version: '0.1.0',
   defaultEnabled: false,
-  TopbarButton: TranscribeTopbarButton,
+  TopbarMenuItems: TranscribeTopbarMenuItems,
+  TopbarBusyDot: TranscribeBusyDot,
   SettingsSection: TranscribePluginSettings,
   OverlayModals: TranscribeModal,
   getLocalDataInfo: async () => {

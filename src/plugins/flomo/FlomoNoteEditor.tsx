@@ -149,7 +149,7 @@ export function FlomoNoteEditor({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="relative rounded-lg bg-[var(--bg-canvas)] border border-[var(--border-strong)] focus-within:border-[var(--accent)] transition-colors">
+      <div className="ln-input-wrap relative !bg-[var(--bg-canvas)]">
         {/* Highlight backdrop layer */}
         <div
           ref={backdropRef}
@@ -216,7 +216,7 @@ export function FlomoNoteEditor({
 
         {/* `#` tag autocomplete popover */}
         {suggestions.length > 0 && activeHashMatch && (
-          <div className="absolute left-2 bottom-full mb-1 z-30 min-w-[180px] max-w-[260px] rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-strong)] shadow-md p-1">
+          <div className="ln-menu absolute left-2 bottom-full mb-1 z-30 min-w-[180px] max-w-[260px] p-1">
             <div className="px-2 py-0.5 text-[10.5px] text-[var(--ink-muted)]">
               选择标签（Tab / Enter）
             </div>

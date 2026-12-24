@@ -8,6 +8,7 @@ import {
   useAppStore,
 } from '../../stores/useAppStore';
 import { api } from '../../lib/tauri';
+import { Button, IconButton } from '../ui';
 
 function sliderVars(min: number, max: number, value: number): CSSProperties {
   return {
@@ -84,15 +85,14 @@ export function TypographyAdjustOverlay() {
               拖动滑块实时预览
             </span>
           </div>
-          <button
-            type="button"
+          <IconButton
             onClick={cancelTypographyAdjust}
             aria-label="取消并关闭排版调节"
             title="取消 (Esc)"
-            className="p-1 rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
+            className="p-1"
           >
             <X className="w-3.5 h-3.5" />
-          </button>
+          </IconButton>
         </div>
 
         <div className="flex flex-col gap-2.5 py-3">
@@ -104,7 +104,7 @@ export function TypographyAdjustOverlay() {
               </label>
               <div className="flex items-center gap-1.5 tabular-nums">
                 {Math.abs(draft.lineHeight - DEFAULT_EDITOR_LINE_HEIGHT) < 0.001 && (
-                  <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-muted)]">
+                  <span className="ln-badge">
                     默认
                   </span>
                 )}
@@ -142,7 +142,7 @@ export function TypographyAdjustOverlay() {
               </label>
               <div className="flex items-center gap-1.5 tabular-nums">
                 {draft.pageWidth === DEFAULT_EDITOR_PAGE_WIDTH && (
-                  <span className="text-[10.5px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-muted)]">
+                  <span className="ln-badge">
                     默认
                   </span>
                 )}
@@ -174,32 +174,32 @@ export function TypographyAdjustOverlay() {
 
         {/* Footer Actions */}
         <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[var(--border-hairline)]">
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={resetTypographyDraft}
             disabled={isDefault}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[12px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] disabled:opacity-40 disabled:pointer-events-none transition-colors"
+            icon={<RotateCcw className="w-3.5 h-3.5" />}
           >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>恢复默认</span>
-          </button>
+            恢复默认
+          </Button>
 
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
+          <div className="flex items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
               onClick={cancelTypographyAdjust}
-              className="px-3 py-1.5 rounded-md text-[12px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
             >
               取消
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
               onClick={handleSave}
-              className="flex items-center gap-1 px-3 py-1.5 rounded-md text-[12px] font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white transition-colors"
+              icon={<Check className="w-3.5 h-3.5" />}
             >
-              <Check className="w-3.5 h-3.5" />
-              <span>保存</span>
-            </button>
+              保存
+            </Button>
           </div>
         </div>
       </section>

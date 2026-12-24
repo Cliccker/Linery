@@ -1,7 +1,8 @@
-import { PanelRight } from 'lucide-react';
+import { Check, PanelRight, Plus } from 'lucide-react';
 import { api } from '../../lib/tauri';
 import { useAppStore } from '../../stores/useAppStore';
-import type { LineryPlugin } from '../types';
+import { IconButton } from '../../components/ui';
+import type { LineryPlugin, PluginRightSidebarControl } from '../types';
 import { FlomoSidebar } from './FlomoSidebar';
 import { FlomoPluginSettings } from './FlomoPluginSettings';
 import { FlomoComposerModal } from './FlomoComposerModal';
@@ -18,26 +19,79 @@ function formatBytes(bytes: number): string {
   return `${val.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
 }
 
-function FlomoTopbarButton() {
+function FlomoRightSidebarToggle() {
   const rightSidebarOpen = useAppStore((s) => s.rightSidebarOpen);
   const toggleRightSidebar = useAppStore((s) => s.toggleRightSidebar);
 
   return (
-    <button
-      type="button"
+    <IconButton
       onClick={toggleRightSidebar}
+      tone={rightSidebarOpen ? 'active' : 'neutral'}
+      aria-pressed={rightSidebarOpen}
       title="切换 flomo 侧栏 (Ctrl+Shift+F)"
       aria-label="切换 flomo 侧栏"
-      className={`flex items-center gap-1 px-2 py-1 rounded-md text-[12px] transition-colors ${
-        rightSidebarOpen
-          ? 'text-[var(--accent)] bg-[var(--accent-soft)]'
-          : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]'
-      }`}
+      className="w-7 h-7"
     >
-      <PanelRight className="w-4 h-4" />
-      <span className="hidden md:inline">flomo</span>
-    </button>
+      <PanelRight className="w-4 h-4" aria-hidden="true" />
+    </IconButton>
   );
+}
+
+function FlomoTopbarMenuItems({ onCloseMenu }: { onCloseMenu: () => void }) {
+  const rightSidebarOpen = useAppStore((s) => s.rightSidebarOpen);
+  const toggleRightSidebar = useAppStore((s) => s.toggleRightSidebar);
+  const openFlomoComposer = useAppStore((s) => s.openFlomoComposer);
+
+  return (
+    <>
+      <button
+        type="button"
+        role="menuitemcheckbox"
+        aria-checked={rightSidebarOpen}
+        onClick={() => {
+          onCloseMenu();
+          toggleRightSidebar();
+        }}
+        className="ln-menu-item"
+      >
+        <span className="flex items-center gap-2">
+          <PanelRight className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+          <span>切换 flomo 侧栏</span>
+        </span>
+        <span className="flex items-center gap-1.5">
+          {rightSidebarOpen && (
+            <Check className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
+          )}
+          <span className="text-[11px] text-[var(--ink-muted)] font-mono">Ctrl+⇧+F</span>
+        </span>
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          onCloseMenu();
+          openFlomoComposer('');
+        }}
+        className="ln-menu-item"
+      >
+        <span className="flex items-center gap-2">
+          <Plus className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
+          <span>新建 flomo 卡片</span>
+        </span>
+      </button>
+    </>
+  );
+}
+
+function useFlomoRightSidebarControl(): PluginRightSidebarControl {
+  const isOpen = useAppStore((s) => s.rightSidebarOpen);
+  const toggle = useAppStore((s) => s.toggleRightSidebar);
+  return {
+    label: '切换 flomo 侧栏',
+    shortcut: 'Ctrl+⇧+F',
+    isOpen,
+    toggle,
+  };
 }
 
 export const flomoPlugin: LineryPlugin = {
@@ -47,7 +101,9 @@ export const flomoPlugin: LineryPlugin = {
     '接入 flomo 卡片：支持导入导出包、本地中文全文检索、云端增量同步、选中文本快速写入，以及卡片编辑与 #标签 渲染。',
   version: '0.2.0',
   defaultEnabled: false,
-  TopbarButton: FlomoTopbarButton,
+  TopbarMenuItems: FlomoTopbarMenuItems,
+  RightSidebarToggle: FlomoRightSidebarToggle,
+  useRightSidebarControl: useFlomoRightSidebarControl,
   RightSidebar: FlomoSidebar,
   SettingsSection: FlomoPluginSettings,
   OverlayModals: FlomoComposerModal,

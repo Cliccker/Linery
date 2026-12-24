@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../../stores/useAppStore';
 import { api, extractErrorMessage } from '../../lib/tauri';
+import { Button, IconButton } from '../ui';
 import type { PandocEnvInfo } from '../../types';
 
 const FORMAT_OPTIONS = [
@@ -115,8 +116,11 @@ export function ExportDialog() {
   return (
     <dialog
       ref={dialogRef}
-      {...({ closedby: 'any' } as Record<string, string>)}
+      {...({ closedby: exporting ? 'none' : 'any' } as Record<string, string>)}
       aria-labelledby="export-dialog-title"
+      onCancel={(e) => {
+        if (exporting) e.preventDefault();
+      }}
       onClose={() => setOpen(false)}
       className="ln-dialog"
     >
@@ -132,30 +136,30 @@ export function ExportDialog() {
               : '未检测到 Pandoc，请先安装，或在「设置 → Pandoc 导出」中指定路径'}
           </p>
         </div>
-        <button
-          type="button"
+        <IconButton
+          tone="danger"
+          disabled={exporting}
           onClick={() => setOpen(false)}
           aria-label="关闭导出窗口"
-          className="p-1.5 rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
+          className="p-1.5"
         >
           <X className="w-4 h-4" />
-        </button>
+        </IconButton>
       </div>
 
       {/* Body */}
       <div className="ln-scroll overflow-y-auto px-5 py-4 flex flex-col gap-4">
-        {/* Format Grid */}
+        {/* Format Grid (卡片微浮 + 选中强调) */}
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
           {FORMAT_OPTIONS.map((opt) => (
             <button
               key={opt.id}
               type="button"
+              disabled={exporting}
+              data-selected={format === opt.id ? 'true' : undefined}
+              aria-pressed={format === opt.id}
               onClick={() => setFormat(opt.id)}
-              className={`p-2.5 rounded-lg border text-left transition-colors ${
-                format === opt.id
-                  ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                  : 'border-[var(--border-hairline)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-subtle)]'
-              }`}
+              className="ln-card-interactive p-2.5 rounded-lg text-left cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
             >
               <div className="text-[13px] font-medium text-[var(--ink-primary)]">
                 {opt.label}
@@ -172,6 +176,7 @@ export function ExportDialog() {
           <label className="flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
+              disabled={exporting}
               checked={toc}
               onChange={(e) => setToc(e.target.checked)}
               className="accent-[var(--accent)]"
@@ -181,6 +186,7 @@ export function ExportDialog() {
           <label className="flex items-center gap-2 cursor-pointer">
             <input
               type="checkbox"
+              disabled={exporting}
               checked={numberSections}
               onChange={(e) => setNumberSections(e.target.checked)}
               className="accent-[var(--accent)]"
@@ -191,6 +197,7 @@ export function ExportDialog() {
             <label className="flex items-center gap-2 cursor-pointer">
               <input
                 type="checkbox"
+                disabled={exporting}
                 checked={embedPaperCss}
                 onChange={(e) => setEmbedPaperCss(e.target.checked)}
                 className="accent-[var(--accent)]"
@@ -207,9 +214,10 @@ export function ExportDialog() {
               <div className="flex items-center justify-between gap-3">
                 <span className="text-[var(--ink-secondary)]">本地 PDF 引擎</span>
                 <select
+                  disabled={exporting}
                   value={pdfEngine}
                   onChange={(e) => setPdfEngine(e.target.value)}
-                  className="px-2.5 py-1 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[var(--ink-primary)]"
+                  className="ln-select px-2.5 py-1 text-[12.5px]"
                 >
                   {env.pdfEngines.map((eng) => (
                     <option key={eng} value={eng}>
@@ -228,52 +236,53 @@ export function ExportDialog() {
         )}
 
         {/* Link to unified Settings for Pandoc path / reference-doc / extra CLI args */}
-        <div className="flex items-center justify-between pt-1">
-          <button
-            type="button"
+        <div className="flex items-center justify-between pt-0.5">
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={exporting}
+            icon={<Settings2 className="w-3.5 h-3.5" />}
             onClick={() => {
               setOpen(false);
               openSettingsModal('export');
             }}
-            className="inline-flex items-center gap-1.5 text-[12px] text-[var(--ink-secondary)] hover:text-[var(--accent)] transition-colors"
           >
-            <Settings2 className="w-3.5 h-3.5" />
-            <span>前往「设置 → Pandoc 导出」配置路径与模板</span>
-          </button>
+            前往「设置 → Pandoc 导出」配置路径与模板
+          </Button>
         </div>
 
-        {/* Status Feedback */}
+        {/* Status Feedback (平 — Flat Read-Only Notices) */}
         {errorMsg && (
-          <div className="flex items-start gap-2 p-3 rounded-lg bg-[var(--accent-soft)] border border-[var(--danger)] text-[12.5px] text-[var(--danger)]">
-            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+          <div role="alert" className="ln-notice ln-notice-danger flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
             <span className="whitespace-pre-wrap break-all">{errorMsg}</span>
           </div>
         )}
 
         {exportedPath && (
-          <div className="flex flex-col gap-2 p-3 rounded-lg bg-[var(--bg-sidebar)] border border-[var(--sage)] text-[12.5px]">
-            <div className="flex items-center gap-1.5 text-[var(--sage)] font-medium">
-              <CheckCircle2 className="w-4 h-4" />
+          <div role="status" className="ln-notice ln-notice-success flex flex-col gap-2">
+            <div className="flex items-center gap-1.5 font-medium">
+              <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
               <span>导出完成</span>
             </div>
             <p className="text-[11.5px] text-[var(--ink-secondary)] break-all">{exportedPath}</p>
-            <div className="flex items-center gap-2 mt-1">
-              <button
-                type="button"
+            <div className="flex items-center gap-2 mt-0.5">
+              <Button
+                variant="default"
+                size="xs"
+                icon={<ExternalLink className="w-3.5 h-3.5" />}
                 onClick={() => openPath(exportedPath)}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[12px] hover:bg-[var(--bg-subtle)]"
               >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>打开文档</span>
-              </button>
-              <button
-                type="button"
+                打开文档
+              </Button>
+              <Button
+                variant="default"
+                size="xs"
+                icon={<FolderOpen className="w-3.5 h-3.5" />}
                 onClick={() => revealItemInDir(exportedPath)}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[12px] hover:bg-[var(--bg-subtle)]"
               >
-                <FolderOpen className="w-3.5 h-3.5" />
-                <span>打开所在文件夹</span>
-              </button>
+                打开所在文件夹
+              </Button>
             </div>
           </div>
         )}
@@ -281,22 +290,24 @@ export function ExportDialog() {
 
       {/* Footer */}
       <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-[var(--border-hairline)] bg-[var(--bg-sidebar)]">
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="md"
+          disabled={exporting}
           onClick={() => setOpen(false)}
-          className="px-3.5 py-1.5 rounded-md text-[13px] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
         >
           关闭
-        </button>
-        <button
-          type="button"
-          disabled={exporting || (env !== null && !env.available)}
+        </Button>
+        <Button
+          variant="primary"
+          size="md"
+          loading={exporting}
+          disabled={env !== null && !env.available}
+          icon={<Download className="w-3.5 h-3.5" />}
           onClick={handleExport}
-          className="flex items-center gap-1.5 px-4 py-1.5 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white text-[13px] font-medium transition-colors"
         >
-          <Download className="w-3.5 h-3.5" />
-          <span>{exporting ? '导出中…' : '导出文档'}</span>
-        </button>
+          {exporting ? '导出中…' : '导出文档'}
+        </Button>
       </div>
     </dialog>
   );

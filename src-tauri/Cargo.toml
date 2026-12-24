@@ -1,6 +1,6 @@
 [package]
 name = "linery"
-version = "0.4.2"
+version = "0.4.3"
 description = "Linery — 轻盈的创意写作工具"
 authors = ["Linery"]
 edition = "2021"

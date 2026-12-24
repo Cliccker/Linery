@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Send, Settings2, X } from 'lucide-react';
 import { useAppStore } from '../../stores/useAppStore';
 import { api, extractErrorMessage } from '../../lib/tauri';
+import { Button, IconButton } from '../../components/ui';
 import { FlomoNoteEditor } from './FlomoNoteEditor';
 
 export function FlomoComposerModal() {
@@ -60,8 +61,11 @@ export function FlomoComposerModal() {
   return (
     <dialog
       ref={dialogRef}
-      {...({ closedby: 'any' } as Record<string, string>)}
+      {...({ closedby: submitting ? 'none' : 'any' } as Record<string, string>)}
       aria-labelledby="flomo-composer-title"
+      onCancel={(e) => {
+        if (submitting) e.preventDefault();
+      }}
       onClose={() => setOpen(false)}
       className="ln-dialog"
     >
@@ -78,14 +82,15 @@ export function FlomoComposerModal() {
             <kbd className="px-1 rounded bg-[var(--bg-subtle)]">Ctrl+Enter</kbd> 发送
           </p>
         </div>
-        <button
-          type="button"
+        <IconButton
+          tone="danger"
+          disabled={submitting}
           onClick={() => setOpen(false)}
           aria-label="关闭弹窗"
-          className="p-1.5 rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
+          className="p-1.5"
         >
           <X className="w-4 h-4" />
-        </button>
+        </IconButton>
       </div>
 
       <div className="px-5 py-4 flex flex-col gap-3">
@@ -93,46 +98,51 @@ export function FlomoComposerModal() {
           value={draft}
           onChange={setDraft}
           onSubmit={handleSend}
-          onCancel={() => setOpen(false)}
+          onCancel={() => {
+            if (!submitting) setOpen(false);
+          }}
           minRows={5}
           disabled={submitting}
         />
 
         {errorMsg && (
-          <div className="p-3 rounded-lg bg-[var(--accent-soft)] border border-[var(--danger)] text-[12px] text-[var(--danger)] flex flex-col gap-2">
+          <div role="alert" className="ln-notice ln-notice-danger flex flex-col gap-2">
             <span className="whitespace-pre-wrap">{errorMsg}</span>
-            <button
-              type="button"
+            <Button
+              variant="default"
+              size="xs"
+              icon={<Settings2 className="w-3 h-3" />}
               onClick={() => {
                 setOpen(false);
                 openSettingsModal('plugins');
               }}
-              className="self-start inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[var(--ink-primary)] text-[11.5px]"
+              className="self-start"
             >
-              <Settings2 className="w-3 h-3" />
-              <span>前往「设置 → 插件」配置凭证</span>
-            </button>
+              前往「设置 → 插件」配置凭证
+            </Button>
           </div>
         )}
       </div>
 
       <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-[var(--border-hairline)] bg-[var(--bg-sidebar)]">
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="md"
+          disabled={submitting}
           onClick={() => setOpen(false)}
-          className="px-3.5 py-1.5 rounded-md text-[13px] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
         >
           取消
-        </button>
-        <button
-          type="button"
-          disabled={submitting || !draft.trim()}
+        </Button>
+        <Button
+          variant="primary"
+          size="md"
+          loading={submitting}
+          disabled={!draft.trim()}
+          icon={<Send className="w-3.5 h-3.5" />}
           onClick={handleSend}
-          className="flex items-center gap-1.5 px-4 py-1.5 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white text-[13px] font-medium transition-colors"
         >
-          <Send className="w-3.5 h-3.5" />
-          <span>{submitting ? '发送中…' : '发送到 flomo'}</span>
-        </button>
+          {submitting ? '发送中…' : '发送到 flomo'}
+        </Button>
       </div>
     </dialog>
   );

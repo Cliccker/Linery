@@ -469,8 +469,15 @@ export const useAppStore = create<AppStore>((set, get) => ({
     if (toastTimer) window.clearTimeout(toastTimer);
     set({ toast: { id: Date.now(), kind, text } });
     toastTimer = window.setTimeout(() => {
+      toastTimer = null;
       set({ toast: null });
-    }, 3600);
+    }, kind === 'error' ? 6000 : 3600);
   },
-  clearToast: () => set({ toast: null }),
+  clearToast: () => {
+    if (toastTimer) {
+      window.clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+    set({ toast: null });
+  },
 }));

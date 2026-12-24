@@ -7,11 +7,11 @@ import {
   FileArchive,
   KeyRound,
   Plug,
-  RefreshCw,
   Trash2,
 } from 'lucide-react';
 import { useAppStore } from '../../stores/useAppStore';
 import { api, extractErrorMessage } from '../../lib/tauri';
+import { Button } from '../../components/ui';
 import type { McpConnectionTestResult } from '../../types';
 
 export function FlomoPluginSettings() {
@@ -162,15 +162,15 @@ export function FlomoPluginSettings() {
           本地卡片库：<strong className="text-[var(--ink-primary)]">{stats?.totalMemos ?? 0}</strong> 条卡片 ·{' '}
           <strong className="text-[var(--ink-primary)]">{stats?.totalTags ?? 0}</strong> 个标签
         </div>
-        <button
-          type="button"
-          disabled={importing}
+        <Button
+          variant="default"
+          size="xs"
+          loading={importing}
+          icon={<FileArchive className="w-3.5 h-3.5" />}
           onClick={handleImportZip}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[12px]"
         >
-          <FileArchive className="w-3.5 h-3.5" />
-          <span>{importing ? '导入中…' : '导入导出包'}</span>
-        </button>
+          {importing ? '导入中…' : '导入导出包'}
+        </Button>
       </div>
 
       {/* MCP Endpoint */}
@@ -180,7 +180,7 @@ export function FlomoPluginSettings() {
           value={endpoint}
           onChange={(e) => setEndpoint(e.target.value)}
           placeholder="https://flomoapp.com/mcp"
-          className="px-2.5 py-1.5 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-[12.5px]"
+          className="ln-input px-2.5 py-1.5 text-[12.5px]"
         />
       </label>
 
@@ -205,39 +205,35 @@ export function FlomoPluginSettings() {
               ? '已保存凭证（留空保持不变，输入新 Token 将覆盖）'
               : '粘贴 flomo 后台「设置 → MCP / API → Token 连接」密钥'
           }
-          className="px-2.5 py-1.5 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-[12.5px]"
+          className="ln-input px-2.5 py-1.5 text-[12.5px]"
         />
         <div className="flex flex-wrap items-center gap-2 mt-0.5">
-          <button
-            type="button"
-            disabled={oauthRunning}
+          <Button
+            variant="default"
+            size="xs"
+            loading={oauthRunning}
+            icon={<KeyRound className="w-3.5 h-3.5" />}
             onClick={handleOAuth}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[12px]"
           >
-            <KeyRound className="w-3.5 h-3.5" />
-            <span>{oauthRunning ? '等待浏览器授权…' : '通过浏览器授权'}</span>
-          </button>
-          <button
-            type="button"
-            disabled={testing}
+            {oauthRunning ? '等待浏览器授权…' : '通过浏览器授权'}
+          </Button>
+          <Button
+            variant="default"
+            size="xs"
+            loading={testing}
+            icon={<Plug className="w-3.5 h-3.5" />}
             onClick={handleTest}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[12px]"
           >
-            {testing ? (
-              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Plug className="w-3.5 h-3.5" />
-            )}
-            <span>{testing ? '测试中…' : '测试连接'}</span>
-          </button>
-          <button
-            type="button"
+            {testing ? '测试中…' : '测试连接'}
+          </Button>
+          <Button
+            variant="ghost"
+            size="xs"
+            icon={<ExternalLink className="w-3 h-3" />}
             onClick={() => openUrl('https://help.flomoapp.com/')}
-            className="inline-flex items-center gap-1 px-2 py-1 text-[11.5px] text-[var(--ink-secondary)] hover:text-[var(--accent)]"
           >
-            <ExternalLink className="w-3 h-3" />
-            <span>查看帮助文档</span>
-          </button>
+            查看帮助文档
+          </Button>
         </div>
       </div>
 
@@ -251,40 +247,41 @@ export function FlomoPluginSettings() {
             max={3650}
             value={fallbackDays}
             onChange={(e) => setFallbackDays(Number(e.target.value) || 30)}
-            className="w-20 px-2 py-1 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-[12.5px] tabular-nums text-[var(--ink-primary)]"
+            className="ln-input w-20 px-2 py-1 text-[12.5px] tabular-nums"
           />
         </label>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            disabled={reconciling || !hasToken}
+          <Button
+            variant="default"
+            size="xs"
+            loading={reconciling}
+            disabled={!hasToken}
+            icon={<Trash2 className="w-3.5 h-3.5" />}
             onClick={handleReconcileDeleted}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] disabled:opacity-50 text-[12px]"
           >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span>{reconciling ? '核对中…' : '清理已删卡片'}</span>
-          </button>
-          <button
-            type="button"
-            disabled={saving}
+            {reconciling ? '核对中…' : '清理已删卡片'}
+          </Button>
+          <Button
+            variant="primary"
+            size="xs"
+            loading={saving}
             onClick={handleSave}
-            className="px-3 py-1 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] disabled:opacity-50 text-white text-[12px] font-medium"
           >
             {saving ? '保存中…' : '保存同步配置'}
-          </button>
+          </Button>
         </div>
       </div>
 
       {errorMsg && (
-        <div className="p-2.5 rounded-lg bg-[var(--accent-soft)] border border-[var(--danger)] text-[12px] text-[var(--danger)] whitespace-pre-wrap">
+        <div role="alert" className="ln-notice ln-notice-danger whitespace-pre-wrap">
           {errorMsg}
         </div>
       )}
 
       {testResult && (
-        <div className="p-2.5 rounded-lg bg-[var(--bg-canvas)] border border-[var(--sage)] text-[12px] flex flex-col gap-0.5">
-          <div className="text-[var(--sage)] font-medium">
+        <div role="status" className="ln-notice ln-notice-success flex flex-col gap-0.5">
+          <div className="font-medium">
             连接成功：{testResult.serverName ?? 'flomo MCP'}{' '}
             {testResult.serverVersion ? `v${testResult.serverVersion}` : ''}
           </div>

@@ -155,7 +155,7 @@ export interface AppPreferences {
   pandocDefaultExtraArgs: string;
 }
 
-export type SettingsTab = 'general' | 'export' | 'plugins' | 'shortcuts';
+export type SettingsTab = 'general' | 'export' | 'plugins' | 'shortcuts' | 'about';
 
 export interface OutlineItem {
   id: string;

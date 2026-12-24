@@ -13,6 +13,7 @@ import {
 import { useAppStore } from '../../stores/useAppStore';
 import { api, extractErrorMessage } from '../../lib/tauri';
 import { APP_NAME, APP_VERSION, GITHUB_RELEASES_URL } from '../../lib/appInfo';
+import { Button, IconButton } from '../ui';
 import type { UpdateProgressEvent } from '../../types';
 
 interface UpdateDialogProps {
@@ -106,7 +107,7 @@ export function UpdateDialog({
     ) {
       setPreferences({ autoCheckUpdate: false });
       api.setSetting('pref.autoCheckUpdate', 'false').catch(() => {});
-      showToast('已关闭启动更新提醒，可随时在「关于 → 检查更新」手动检查', 'info');
+      showToast('已关闭启动更新提醒，可随时在「文件 → 检查更新」手动检查', 'info');
     }
     dontRemindRef.current = false;
     setDontRemind(false);
@@ -213,21 +214,18 @@ export function UpdateDialog({
             {dialogTitle}
           </h1>
           {info?.isPortable && (
-            <span className="text-[11px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-secondary)] shrink-0">
-              便携版
-            </span>
+            <span className="ln-badge shrink-0">便携版</span>
           )}
         </div>
-        {!isLockedStage && (
-          <button
-            type="button"
-            onClick={handleClose}
-            aria-label="关闭更新窗口"
-            className="p-1.5 rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        )}
+        <IconButton
+          tone="danger"
+          disabled={isLockedStage}
+          onClick={handleClose}
+          aria-label="关闭更新窗口"
+          className="p-1.5"
+        >
+          <X className="w-4 h-4" />
+        </IconButton>
       </div>
 
       {/* Body */}
@@ -247,8 +245,8 @@ export function UpdateDialog({
         {/* Check error state */}
         {!checking && checkError && (
           <div className="flex flex-col gap-3">
-            <div className="flex items-start gap-2.5 p-3 rounded-lg bg-[var(--accent-soft)] border border-[var(--danger)]/45 text-[12.5px] text-[var(--danger)] leading-relaxed">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div role="alert" className="ln-notice ln-notice-danger flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
               <span>{checkError}</span>
             </div>
             <p className="text-[12px] text-[var(--ink-secondary)]">
@@ -276,13 +274,11 @@ export function UpdateDialog({
           <>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 tabular-nums font-mono text-[13px]">
-                <span className="px-2 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-secondary)]">
-                  v{info.currentVersion}
-                </span>
+                <span className="ln-badge">v{info.currentVersion}</span>
                 <span className="text-[var(--ink-muted)]" aria-hidden="true">
                   →
                 </span>
-                <span className="px-2 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] font-semibold">
+                <span className="px-2 py-0.5 rounded-full bg-[var(--accent-soft)] border border-[var(--accent)]/25 text-[var(--accent)] text-[11.5px] font-semibold">
                   v{info.latestVersion}
                 </span>
               </div>
@@ -308,25 +304,17 @@ export function UpdateDialog({
 
             {/* Unsaved draft guard */}
             {showDraftWarning && isDirty && !currentFilePath && !updating && (
-              <div className="p-3 rounded-lg bg-[var(--accent-soft)] border border-[var(--amber)]/60 flex flex-col gap-2 text-[12.5px]">
-                <p className="text-[var(--ink-primary)] leading-relaxed">
+              <div role="alert" className="ln-notice ln-notice-warning flex flex-col gap-2">
+                <p className="leading-relaxed">
                   当前有尚未保存的草稿，更新后将自动重启应用。建议先保存文档再继续更新。
                 </p>
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleSaveDraftFirst}
-                    className="px-2.5 py-1 rounded-md text-[12px] font-medium bg-[var(--bg-elevated)] border border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--ink-primary)]"
-                  >
+                  <Button variant="default" size="xs" onClick={handleSaveDraftFirst}>
                     先保存文档
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => runInstall(true)}
-                    className="px-2.5 py-1 rounded-md text-[12px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
-                  >
+                  </Button>
+                  <Button variant="ghost" size="xs" onClick={() => runInstall(true)}>
                     仍继续更新
-                  </button>
+                  </Button>
                 </div>
               </div>
             )}
@@ -365,8 +353,8 @@ export function UpdateDialog({
 
             {/* Install error */}
             {installError && !updating && (
-              <div className="flex items-start gap-2.5 p-3 rounded-lg bg-[var(--accent-soft)] border border-[var(--danger)]/45 text-[12.5px] text-[var(--danger)] leading-relaxed">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <div role="alert" className="ln-notice ln-notice-danger flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>{installError}</span>
               </div>
             )}
@@ -399,110 +387,97 @@ export function UpdateDialog({
         {/* Right side: Action buttons */}
         <div className="flex items-center gap-2 ml-auto">
           {checking && (
-            <button
-              type="button"
-              onClick={handleClose}
-              className="px-3.5 py-1.5 rounded-md text-[12.5px] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
-            >
+            <Button variant="ghost" size="sm" onClick={handleClose}>
               关闭
-            </button>
+            </Button>
           )}
 
           {!checking && checkError && (
             <>
-              <button
-                type="button"
+              <Button
+                variant="default"
+                size="sm"
+                icon={<ExternalLink className="w-3.5 h-3.5" />}
                 onClick={() => openUrl(releaseUrl)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-subtle)] text-[var(--ink-primary)]"
               >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>前往下载页</span>
-              </button>
-              <button
-                type="button"
+                前往下载页
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
                 autoFocus
+                icon={<RefreshCw className="w-3.5 h-3.5" />}
                 onClick={onManualRecheck}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-[12.5px] font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white"
               >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>重新检查</span>
-              </button>
+                重新检查
+              </Button>
             </>
           )}
 
           {showUpToDateView && (
             <>
-              <button
-                type="button"
+              <Button
+                variant="default"
+                size="sm"
+                icon={<ExternalLink className="w-3.5 h-3.5" />}
                 onClick={() => openUrl(releaseUrl)}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12.5px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
               >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>查看版本记录</span>
-              </button>
-              <button
-                type="button"
-                autoFocus
-                onClick={handleClose}
-                className="px-3.5 py-1.5 rounded-md text-[12.5px] font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white"
-              >
+                查看版本记录
+              </Button>
+              <Button variant="primary" size="sm" autoFocus onClick={handleClose}>
                 关闭
-              </button>
+              </Button>
             </>
           )}
 
           {showAvailableView && info && !updating && (
             <>
               {installError && (
-                <button
-                  type="button"
+                <Button
+                  variant="default"
+                  size="sm"
+                  icon={<ExternalLink className="w-3.5 h-3.5" />}
                   onClick={() => openUrl(releaseUrl)}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-[12.5px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-subtle)] text-[var(--ink-secondary)]"
                 >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>前往下载页</span>
-                </button>
+                  前往下载页
+                </Button>
               )}
-              <button
-                type="button"
-                onClick={handleClose}
-                className="px-3.5 py-1.5 rounded-md text-[12.5px] text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
-              >
+              <Button variant="ghost" size="sm" onClick={handleClose}>
                 稍后更新
-              </button>
+              </Button>
               {info.canAutoInstall ? (
-                <button
-                  type="button"
+                <Button
+                  variant="primary"
+                  size="sm"
                   autoFocus
+                  icon={<Download className="w-3.5 h-3.5" />}
                   onClick={() => runInstall(false)}
-                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-md text-[12.5px] font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white transition-colors"
                 >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>{installError ? '重试更新' : '立即更新'}</span>
-                </button>
+                  {installError ? '重试更新' : '立即更新'}
+                </Button>
               ) : (
-                <button
-                  type="button"
+                <Button
+                  variant="primary"
+                  size="sm"
                   autoFocus
+                  icon={<ExternalLink className="w-3.5 h-3.5" />}
                   onClick={() => openUrl(releaseUrl)}
-                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-md text-[12.5px] font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white transition-colors"
                 >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>前往下载页</span>
-                </button>
+                  前往下载页
+                </Button>
               )}
             </>
           )}
 
           {showAvailableView && updating && (
-            <button
-              type="button"
+            <Button
+              variant="default"
+              size="sm"
               disabled={isLockedStage}
               onClick={handleCancelDownload}
-              className="px-3.5 py-1.5 rounded-md text-[12.5px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-subtle)] text-[var(--ink-secondary)] disabled:opacity-45"
             >
               {isLockedStage ? '正在安装…' : '取消下载'}
-            </button>
+            </Button>
           )}
         </div>
       </div>

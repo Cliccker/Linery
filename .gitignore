@@ -1,6 +1,7 @@
 node_modules/
 dist/
 release/
+promo/
 src-tauri/target/
 *.log
 .DS_Store

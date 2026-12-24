@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../../stores/useAppStore';
 import { api, extractErrorMessage } from '../../lib/tauri';
+import { Button, IconButton } from '../../components/ui';
 import type {
   AsrDownloadProgress,
   AsrLanguage,
@@ -276,14 +277,19 @@ export function TranscribeModal({
         )
       : null;
 
+  const isBusy = transcribing || downloading;
+
   return (
     <dialog
       ref={dialogRef}
-      {...({ closedby: 'any' } as Record<string, string>)}
+      {...({ closedby: isBusy ? 'none' : 'any' } as Record<string, string>)}
       aria-labelledby="transcribe-modal-title"
+      onCancel={(e) => {
+        if (isBusy) e.preventDefault();
+      }}
       onClose={() => setModalOpen(false)}
       onClick={(e) => {
-        if (e.target === dialogRef.current) setModalOpen(false);
+        if (!isBusy && e.target === dialogRef.current) setModalOpen(false);
       }}
       className="ln-dialog !max-w-[min(660px,94vw)] !max-h-[86vh]"
     >
@@ -297,39 +303,38 @@ export function TranscribeModal({
           >
             音视频转文字
           </h1>
-          <span className="text-[11px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-muted)]">
-            本地离线
-          </span>
+          <span className="ln-badge">本地离线</span>
         </div>
         <div className="flex items-center gap-1">
-          <button
-            type="button"
+          <IconButton
+            disabled={isBusy}
             onClick={() => {
               setModalOpen(false);
               openSettingsModal('plugins');
             }}
             title="打开插件设置"
             aria-label="打开插件设置"
-            className="p-1.5 rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
+            className="p-1.5"
           >
             <Settings className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
+          </IconButton>
+          <IconButton
+            tone="danger"
+            disabled={isBusy}
             onClick={() => setModalOpen(false)}
             aria-label="关闭窗口"
-            className="p-1.5 rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
+            className="p-1.5"
           >
             <X className="w-4 h-4" />
-          </button>
+          </IconButton>
         </div>
       </div>
 
       {/* Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
+      <div className="ln-scroll flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
         {/* Onboarding when models are missing */}
         {status && !status.ready && (
-          <div className="p-3.5 rounded-lg bg-[var(--accent-soft)]/50 border border-[var(--accent)]/30 space-y-2.5">
+          <div className="ln-notice ln-notice-info space-y-2.5">
             <div className="text-[13px] font-medium text-[var(--ink-primary)]">
               首次使用需下载语音识别包（约 260 MB）
             </div>
@@ -337,7 +342,7 @@ export function TranscribeModal({
               下载完成后，音视频转写均在本机离线运行，无需上传文件。
             </p>
             {downloading && (
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <div className="flex items-center justify-between text-[11.5px] text-[var(--ink-secondary)]">
                   <span className="truncate">
                     {downloadProgress?.message || '正在准备下载…'}
@@ -350,40 +355,39 @@ export function TranscribeModal({
                       : ''}
                   </span>
                 </div>
-                <div className="h-1.5 w-full rounded-full bg-[var(--bg-elevated)] overflow-hidden">
-                  <div
-                    className="h-full bg-[var(--accent)] transition-all duration-150"
-                    style={{ width: dlPct !== null ? `${dlPct}%` : '35%' }}
-                  />
-                </div>
+                {dlPct !== null ? (
+                  <progress aria-label="识别包下载进度" className="ln-progress" max={100} value={dlPct} />
+                ) : (
+                  <progress aria-label="识别包下载进度" className="ln-progress" />
+                )}
               </div>
             )}
             <div className="flex items-center gap-2">
               {!downloading ? (
-                <button
-                  type="button"
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={<Download className="w-3.5 h-3.5" />}
                   onClick={handleQuickDownload}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white"
                 >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>下载识别包</span>
-                </button>
+                  下载识别包
+                </Button>
               ) : (
-                <button
-                  type="button"
+                <Button
+                  variant="default"
+                  size="sm"
+                  icon={<XCircle className="w-3.5 h-3.5" />}
                   onClick={() => api.asrCancelDownload().catch(() => {})}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--ink-primary)]"
                 >
-                  <XCircle className="w-3.5 h-3.5" />
-                  <span>取消下载</span>
-                </button>
+                  取消下载
+                </Button>
               )}
             </div>
           </div>
         )}
 
-        {/* File Picker */}
-        <div className="p-3.5 rounded-lg border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)]/40 flex flex-wrap items-center justify-between gap-3">
+        {/* File Picker (凹槽上传区) */}
+        <div className="ln-dropzone p-3.5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <FileAudio className="w-5 h-5 shrink-0 text-[var(--accent)]" />
             <div className="min-w-0">
@@ -397,14 +401,15 @@ export function TranscribeModal({
               </div>
             </div>
           </div>
-          <button
-            type="button"
+          <Button
+            variant="default"
+            size="sm"
             disabled={transcribing}
             onClick={handlePickMediaFile}
-            className="shrink-0 px-3 py-1.5 rounded-md text-[12px] font-medium border border-[var(--border-strong)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-subtle)] text-[var(--ink-primary)] disabled:opacity-50"
+            className="shrink-0"
           >
             选择文件
-          </button>
+          </Button>
         </div>
 
         {/* Options & Start */}
@@ -416,7 +421,7 @@ export function TranscribeModal({
                 disabled={transcribing}
                 value={language}
                 onChange={(e) => setLanguage(e.target.value as AsrLanguage)}
-                className="px-2 py-1 rounded-md text-[12px] bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[var(--ink-primary)] disabled:opacity-50"
+                className="ln-select px-2 py-1 text-[12px]"
               >
                 {LANGUAGE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -432,7 +437,7 @@ export function TranscribeModal({
                 disabled={transcribing}
                 value={scene}
                 onChange={(e) => setScene(e.target.value as AsrScenePreset)}
-                className="px-2 py-1 rounded-md text-[12px] bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[var(--ink-primary)] disabled:opacity-50"
+                className="ln-select px-2 py-1 text-[12px]"
               >
                 {SCENE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -448,7 +453,7 @@ export function TranscribeModal({
                 disabled={transcribing}
                 value={outputFormat}
                 onChange={(e) => setOutputFormat(e.target.value as AsrOutputFormat)}
-                className="px-2 py-1 rounded-md text-[12px] bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[var(--ink-primary)] disabled:opacity-50"
+                className="ln-select px-2 py-1 text-[12px]"
               >
                 {FORMAT_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -460,24 +465,24 @@ export function TranscribeModal({
           </div>
 
           {!transcribing ? (
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="sm"
               disabled={!status?.ready || !selectedFilePath || downloading}
+              icon={<Play className="w-3.5 h-3.5" />}
               onClick={handleStartTranscribe}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-[12.5px] font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white disabled:opacity-50"
             >
-              <Play className="w-3.5 h-3.5" />
-              <span>开始转写</span>
-            </button>
+              开始转写
+            </Button>
           ) : (
-            <button
-              type="button"
+            <Button
+              variant="danger-outline"
+              size="sm"
+              icon={<Square className="w-3.5 h-3.5" />}
               onClick={handleCancelTranscribe}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-[12.5px] font-medium border border-[var(--danger)]/50 bg-[var(--bg-elevated)] hover:bg-[var(--bg-subtle)] text-[var(--danger)]"
             >
-              <Square className="w-3.5 h-3.5" />
-              <span>取消转写</span>
-            </button>
+              取消转写
+            </Button>
           )}
         </div>
 
@@ -491,22 +496,22 @@ export function TranscribeModal({
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-[12px] text-[var(--ink-secondary)]">
               <span>{transcribeProgress?.message || '正在准备本地转写…'}</span>
-              <span className="font-mono text-[11.5px]">
+              <span className="font-mono text-[11.5px] tabular-nums">
                 {Math.round(transcribeProgress?.percent ?? 0)}%
               </span>
             </div>
-            <div className="h-1.5 w-full rounded-full bg-[var(--bg-subtle)] overflow-hidden">
-              <div
-                className="h-full bg-[var(--accent)] transition-all duration-200"
-                style={{ width: `${Math.max(4, Math.round(transcribeProgress?.percent ?? 0))}%` }}
-              />
-            </div>
+            <progress
+              aria-label="转写进度"
+              className="ln-progress"
+              max={100}
+              value={Math.max(4, Math.round(transcribeProgress?.percent ?? 0))}
+            />
           </div>
         )}
 
         {/* Error banner */}
         {errorMsg && (
-          <div className="text-[12px] text-[var(--danger)] bg-[var(--bg-subtle)] border border-[var(--danger)]/35 rounded-md px-3 py-2">
+          <div role="alert" className="ln-notice ln-notice-danger">
             {errorMsg}
           </div>
         )}
@@ -514,7 +519,7 @@ export function TranscribeModal({
         {/* Result Preview / Editor */}
         {(transcribing || resultMarkdown || lastStats) && (
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-[12px] text-[var(--ink-muted)]">
+            <div className="flex items-center justify-between text-[12px] text-[var(--ink-muted)] tabular-nums">
               <span>{transcribing ? '实时识别预览' : '转写结果（可直接微调）'}</span>
               {lastStats && !transcribing && (
                 <span>
@@ -529,7 +534,7 @@ export function TranscribeModal({
               onChange={(e) => setResultMarkdown(e.target.value)}
               rows={9}
               placeholder={transcribing ? '正在识别语音，结果将逐段显示…' : '暂无转写结果'}
-              className="w-full rounded-lg p-3 text-[13px] leading-relaxed bg-[var(--bg-elevated)] border border-[var(--border-strong)] text-[var(--ink-primary)] resize-y focus:outline-none focus:border-[var(--accent)]"
+              className="ln-textarea ln-scroll w-full p-3 text-[13px] leading-relaxed resize-y"
             />
           </div>
         )}
@@ -537,34 +542,34 @@ export function TranscribeModal({
 
       {/* Footer Actions */}
       {resultMarkdown.trim() && !transcribing && (
-        <div className="flex flex-wrap items-center justify-end gap-2 px-5 py-3 border-t border-[var(--border-hairline)] shrink-0 bg-[var(--bg-canvas)]">
-          <button
-            type="button"
+        <div className="flex flex-wrap items-center justify-end gap-2 px-5 py-3 border-t border-[var(--border-hairline)] shrink-0 bg-[var(--bg-sidebar)]">
+          <Button
+            variant="default"
+            size="sm"
+            icon={<Copy className="w-3.5 h-3.5" />}
             onClick={handleCopy}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-subtle)] text-[var(--ink-primary)]"
           >
-            <Copy className="w-3.5 h-3.5" />
-            <span>复制全文</span>
-          </button>
+            复制全文
+          </Button>
           {onCreateDocumentWithContent && (
-            <button
-              type="button"
+            <Button
+              variant="default"
+              size="sm"
+              icon={<FilePlus2 className="w-3.5 h-3.5" />}
               onClick={handleCreateDoc}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-subtle)] text-[var(--ink-primary)]"
             >
-              <FilePlus2 className="w-3.5 h-3.5" />
-              <span>新建文档</span>
-            </button>
+              新建文档
+            </Button>
           )}
           {onInsertMarkdown && (
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="sm"
+              icon={<FileText className="w-3.5 h-3.5" />}
               onClick={handleInsertCurrent}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-[12px] font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white"
             >
-              <FileText className="w-3.5 h-3.5" />
-              <span>插入当前文档</span>
-            </button>
+              插入当前文档
+            </Button>
           )}
         </div>
       )}

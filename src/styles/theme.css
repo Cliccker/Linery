@@ -26,18 +26,33 @@
   --ink-primary: light-dark(#23211E, #E7E2D8);
   --ink-secondary: light-dark(#666057, #9E978C);
   --ink-muted: light-dark(#9A9389, #6E685F);
+  --ink-disabled: light-dark(rgba(35, 33, 30, 0.42), rgba(231, 226, 216, 0.38));
 
   /* Borders */
-  --border-hairline: light-dark(rgba(35, 33, 30, 0.08), rgba(231, 226, 216, 0.08));
-  --border-strong: light-dark(rgba(35, 33, 30, 0.16), rgba(231, 226, 216, 0.18));
+  --border-hairline: light-dark(rgba(35, 33, 30, 0.08), rgba(231, 226, 216, 0.09));
+  --border-strong: light-dark(rgba(35, 33, 30, 0.17), rgba(231, 226, 216, 0.18));
 
-  /* Accents */
+  /* Interactive States */
+  --bg-disabled: light-dark(rgba(35, 33, 30, 0.08), rgba(231, 226, 216, 0.10));
+  --state-hover: light-dark(rgba(35, 33, 30, 0.06), rgba(231, 226, 216, 0.08));
+  --state-pressed: light-dark(rgba(35, 33, 30, 0.11), rgba(231, 226, 216, 0.14));
+
+  /* Accents & Semantics */
   --accent: light-dark(#9C4A3B, #CE7E6D);
   --accent-soft: light-dark(rgba(156, 74, 59, 0.10), rgba(206, 126, 109, 0.15));
   --accent-hover: light-dark(#843B2E, #DC9181);
+  --on-accent: light-dark(#FFFFFF, #191816);
   --sage: light-dark(#4E6E58, #74A383);
+  --sage-soft: light-dark(rgba(78, 110, 88, 0.09), rgba(116, 163, 131, 0.14));
+  --sage-border: light-dark(rgba(78, 110, 88, 0.30), rgba(116, 163, 131, 0.34));
   --amber: light-dark(#A67533, #D4A159);
+  --amber-soft: light-dark(rgba(166, 117, 51, 0.10), rgba(212, 161, 89, 0.14));
+  --amber-border: light-dark(rgba(166, 117, 51, 0.32), rgba(212, 161, 89, 0.36));
   --danger: light-dark(#B23A32, #D96B63);
+  --danger-hover: light-dark(#9A2E27, #E57D76);
+  --danger-soft: light-dark(rgba(178, 58, 50, 0.09), rgba(217, 107, 99, 0.14));
+  --danger-border: light-dark(rgba(178, 58, 50, 0.30), rgba(217, 107, 99, 0.36));
+  --on-danger: light-dark(#FFFFFF, #191816);
 
   /* Scrollbar */
   --scrollbar-thumb: light-dark(rgba(35, 33, 30, 0.22), rgba(231, 226, 216, 0.22));
@@ -52,11 +67,88 @@
   --editor-line-height: 1.82;
   --editor-page-width: 720px;
 
-  /* Shadows */
-  --shadow-popover: light-dark(
-    0 8px 28px rgba(35, 33, 30, 0.08), 0 1px 3px rgba(35, 33, 30, 0.06),
-    0 12px 32px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.30)
-  );
+  /* Motion */
+  --ease-ink: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --dur-fast: 160ms;
+  --dur-base: 240ms;
+
+  /* Single Top-Light Shadow Color Tokens (valid light-dark(<color>, <color>)) */
+  --shadow-rim-top-color: light-dark(rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0.10));
+  --shadow-rim-top-strong: light-dark(rgba(255, 255, 255, 0.94), rgba(255, 255, 255, 0.15));
+  --shadow-rim-primary: light-dark(rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.34));
+  --shadow-rim-primary-hover: light-dark(rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0.44));
+  --shadow-rim-bottom: light-dark(rgba(35, 33, 30, 0.16), rgba(0, 0, 0, 0.28));
+  --shadow-contact: light-dark(rgba(35, 33, 30, 0.07), rgba(0, 0, 0, 0.46));
+  --shadow-contact-hover: light-dark(rgba(35, 33, 30, 0.11), rgba(0, 0, 0, 0.56));
+  --shadow-contact-strong: light-dark(rgba(35, 33, 30, 0.16), rgba(0, 0, 0, 0.52));
+  --shadow-ambient-accent: light-dark(rgba(156, 74, 59, 0.22), rgba(0, 0, 0, 0.34));
+  --shadow-ambient-accent-hover: light-dark(rgba(156, 74, 59, 0.28), rgba(0, 0, 0, 0.42));
+  --shadow-ambient-danger: light-dark(rgba(178, 58, 50, 0.20), rgba(0, 0, 0, 0.32));
+  --shadow-ambient-danger-hover: light-dark(rgba(178, 58, 50, 0.26), rgba(0, 0, 0, 0.40));
+  --shadow-inset-color: light-dark(rgba(35, 33, 30, 0.06), rgba(0, 0, 0, 0.40));
+  --shadow-inset-edge: light-dark(rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.05));
+  --shadow-track-color: light-dark(rgba(35, 33, 30, 0.11), rgba(0, 0, 0, 0.48));
+  --shadow-track-ring: light-dark(rgba(35, 33, 30, 0.04), rgba(0, 0, 0, 0.20));
+  --shadow-pressed-color: light-dark(rgba(35, 33, 30, 0.18), rgba(0, 0, 0, 0.44));
+  --shadow-thumb-contact: light-dark(rgba(35, 33, 30, 0.15), rgba(0, 0, 0, 0.52));
+  --shadow-thumb-ring: light-dark(rgba(35, 33, 30, 0.05), rgba(0, 0, 0, 0.18));
+  --shadow-popover-ambient: light-dark(rgba(35, 33, 30, 0.10), rgba(0, 0, 0, 0.48));
+  --shadow-popover-contact: light-dark(rgba(35, 33, 30, 0.06), rgba(0, 0, 0, 0.32));
+
+  /* Tactile Top-Light Shadows: 凸 (Buttons) / 凹 (Inputs & Tracks) / 浮 (Popovers) */
+  --btn-shadow-default:
+    inset 0 1px 0 var(--shadow-rim-top-color),
+    0 1px 2px var(--shadow-contact);
+  --btn-shadow-default-hover:
+    inset 0 1px 0 var(--shadow-rim-top-strong),
+    0 2px 5px var(--shadow-contact-hover);
+  --btn-shadow-primary:
+    inset 0 1px 0 var(--shadow-rim-primary),
+    inset 0 -1px 0 var(--shadow-rim-bottom),
+    0 1px 2px var(--shadow-contact-strong),
+    0 3px 8px var(--shadow-ambient-accent);
+  --btn-shadow-primary-hover:
+    inset 0 1px 0 var(--shadow-rim-primary-hover),
+    inset 0 -1px 0 var(--shadow-rim-bottom),
+    0 2px 4px var(--shadow-contact-strong),
+    0 6px 14px var(--shadow-ambient-accent-hover);
+  --btn-shadow-danger:
+    inset 0 1px 0 var(--shadow-rim-primary),
+    inset 0 -1px 0 var(--shadow-rim-bottom),
+    0 1px 2px var(--shadow-contact-strong),
+    0 3px 8px var(--shadow-ambient-danger);
+  --btn-shadow-danger-hover:
+    inset 0 1px 0 var(--shadow-rim-primary-hover),
+    inset 0 -1px 0 var(--shadow-rim-bottom),
+    0 2px 4px var(--shadow-contact-strong),
+    0 5px 12px var(--shadow-ambient-danger-hover);
+  --btn-shadow-pressed:
+    inset 0 1px 2px var(--shadow-pressed-color),
+    0 0 0 transparent;
+
+  --surface-shadow-inset:
+    inset 0 1px 2px var(--shadow-inset-color),
+    0 1px 0 var(--shadow-inset-edge);
+  --surface-shadow-track:
+    inset 0 1px 2px var(--shadow-track-color),
+    inset 0 0 0 1px var(--shadow-track-ring);
+  --surface-shadow-thumb:
+    inset 0 1px 0 var(--shadow-rim-top-strong),
+    0 1px 2px var(--shadow-thumb-contact),
+    0 0 0 0.5px var(--shadow-thumb-ring);
+  --surface-shadow-card:
+    inset 0 1px 0 var(--shadow-rim-top-color),
+    0 1px 2px var(--shadow-contact);
+  --surface-shadow-card-hover:
+    inset 0 1px 0 var(--shadow-rim-top-strong),
+    0 2px 6px var(--shadow-contact-hover);
+  --surface-rim-top: inset 0 1px 0 var(--shadow-rim-top-color);
+
+  /* Floating Popovers & Dialogs */
+  --shadow-popover:
+    var(--surface-rim-top),
+    0 10px 28px var(--shadow-popover-ambient),
+    0 2px 6px var(--shadow-popover-contact);
 }
 
 [data-font="sans"] {
@@ -137,6 +229,29 @@ dialog.ln-dialog {
 dialog.ln-dialog[open] {
   display: flex;
   flex-direction: column;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.ln-dialog[open] {
+    animation: ln-dialog-in var(--dur-base) var(--ease-ink) both;
+  }
+
+  dialog.ln-dialog[open]::backdrop {
+    animation: ln-fade-in var(--dur-fast) ease-out both;
+  }
+}
+
+@keyframes ln-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+@keyframes ln-fade-in {
+  from {
+    opacity: 0;
+  }
 }
 
 dialog.ln-dialog:modal {
@@ -388,7 +503,7 @@ input[type="range"].ln-range:focus-visible {
   border-radius: 6px;
 }
 
-/* Native <progress> bar per Modern Web Guidance */
+/* Native <progress> bar per Modern Web Guidance + Tactile Recessed Track */
 progress.ln-progress {
   appearance: none;
   border: 0 solid;
@@ -401,6 +516,7 @@ progress.ln-progress {
   --progress-bar-indeterminate-animation-duration: 1.5s;
   border-radius: var(--progress-bar-radius);
   background: var(--bg-subtle);
+  box-shadow: var(--surface-shadow-track);
 }
 
 progress.ln-progress:dir(rtl) {
@@ -447,12 +563,680 @@ progress.ln-progress::-moz-progress-bar {
   }
 }
 
+/* ==========================================================================
+   Tactile Top-Light UI Primitives (Distilled from Revue: 凸 / 凹 / 浮 / 平)
+   ========================================================================== */
+@layer components {
+  /* ─── Buttons (凸 — Raised Tactile Controls) ─── */
+  .ln-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    font-family: var(--font-ui);
+    font-weight: 500;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    transition:
+      border-color var(--dur-fast) var(--ease-ink),
+      background var(--dur-fast) var(--ease-ink),
+      color var(--dur-fast) var(--ease-ink),
+      box-shadow var(--dur-fast) var(--ease-ink),
+      transform var(--dur-fast) var(--ease-ink);
+  }
+
+  .ln-btn-xs {
+    min-height: 26px;
+    padding: 4px 10px;
+    font-size: 11.5px;
+    border-radius: 6px;
+  }
+
+  .ln-btn-sm {
+    min-height: 30px;
+    padding: 5px 12px;
+    font-size: 12px;
+    border-radius: 7px;
+  }
+
+  .ln-btn-md {
+    min-height: 34px;
+    padding: 7px 14px;
+    font-size: 13px;
+    border-radius: 8px;
+  }
+
+  /* Default (Restrained raised paper surface) */
+  .ln-btn-default {
+    border-color: var(--border-strong);
+    border-bottom-color: color-mix(in oklab, var(--border-strong) 80%, var(--ink-primary));
+    background: linear-gradient(
+      180deg,
+      var(--bg-elevated) 0%,
+      color-mix(in oklab, var(--bg-elevated) 96%, var(--ink-primary)) 100%
+    );
+    color: var(--ink-primary);
+    box-shadow: var(--btn-shadow-default);
+  }
+
+  .ln-btn-default:hover:not(:disabled) {
+    border-color: color-mix(in oklab, var(--border-strong) 72%, var(--ink-primary));
+    background: linear-gradient(
+      180deg,
+      var(--bg-elevated) 0%,
+      var(--bg-subtle) 100%
+    );
+    box-shadow: var(--btn-shadow-default-hover);
+    transform: translateY(-0.5px);
+  }
+
+  .ln-btn-default:active:not(:disabled) {
+    background: var(--bg-subtle);
+    box-shadow: var(--btn-shadow-pressed);
+    transform: translateY(1px);
+  }
+
+  /* Primary (Single top-light vertical micro-gradient + contact & ambient shadow) */
+  .ln-btn-primary {
+    border-color: color-mix(in oklab, var(--accent) 84%, #000000);
+    border-top-color: color-mix(in oklab, var(--accent) 92%, #ffffff);
+    background: linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--accent) 91%, #ffffff) 0%,
+      var(--accent) 52%,
+      color-mix(in oklab, var(--accent) 92%, #000000) 100%
+    );
+    color: var(--on-accent);
+    box-shadow: var(--btn-shadow-primary);
+  }
+
+  .ln-btn-primary:hover:not(:disabled) {
+    border-color: color-mix(in oklab, var(--accent-hover) 84%, #000000);
+    border-top-color: color-mix(in oklab, var(--accent-hover) 90%, #ffffff);
+    background: linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--accent-hover) 90%, #ffffff) 0%,
+      var(--accent-hover) 52%,
+      color-mix(in oklab, var(--accent-hover) 92%, #000000) 100%
+    );
+    box-shadow: var(--btn-shadow-primary-hover);
+    transform: translateY(-0.5px);
+  }
+
+  .ln-btn-primary:active:not(:disabled) {
+    background: color-mix(in oklab, var(--accent) 92%, #000000);
+    box-shadow: var(--btn-shadow-pressed);
+    transform: translateY(1px);
+  }
+
+  /* Ghost (Flat at rest to contrast primary/default hierarchy) */
+  .ln-btn-ghost {
+    border-color: transparent;
+    background: transparent;
+    color: var(--ink-secondary);
+    box-shadow: none;
+  }
+
+  .ln-btn-ghost:hover:not(:disabled) {
+    border-color: var(--border-hairline);
+    background: var(--state-hover);
+    color: var(--ink-primary);
+    box-shadow: none;
+    transform: none;
+  }
+
+  .ln-btn-ghost:active:not(:disabled) {
+    background: var(--state-pressed);
+    box-shadow: none;
+    transform: translateY(0.5px);
+  }
+
+  /* Danger (Solid destructive button with matching top-light elevation) */
+  .ln-btn-danger {
+    border-color: color-mix(in oklab, var(--danger) 84%, #000000);
+    border-top-color: color-mix(in oklab, var(--danger) 92%, #ffffff);
+    background: linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--danger) 91%, #ffffff) 0%,
+      var(--danger) 52%,
+      color-mix(in oklab, var(--danger) 92%, #000000) 100%
+    );
+    color: var(--on-danger);
+    box-shadow: var(--btn-shadow-danger);
+  }
+
+  .ln-btn-danger:hover:not(:disabled) {
+    border-color: color-mix(in oklab, var(--danger-hover) 82%, #000000);
+    background: linear-gradient(
+      180deg,
+      color-mix(in oklab, var(--danger-hover) 88%, #ffffff) 0%,
+      var(--danger-hover) 52%,
+      color-mix(in oklab, var(--danger-hover) 94%, #000000) 100%
+    );
+    box-shadow: var(--btn-shadow-danger-hover);
+    transform: translateY(-0.5px);
+  }
+
+  .ln-btn-danger:active:not(:disabled) {
+    background: color-mix(in oklab, var(--danger) 92%, #000000);
+    box-shadow: var(--btn-shadow-pressed);
+    transform: translateY(1px);
+  }
+
+  /* Danger Outline (Secondary destructive action) */
+  .ln-btn-danger-outline {
+    border-color: var(--danger-border);
+    background: linear-gradient(
+      180deg,
+      var(--bg-elevated) 0%,
+      color-mix(in oklab, var(--bg-elevated) 96%, var(--danger)) 100%
+    );
+    color: var(--danger);
+    box-shadow: var(--btn-shadow-default);
+  }
+
+  .ln-btn-danger-outline:hover:not(:disabled) {
+    border-color: var(--danger);
+    background: var(--danger-soft);
+    box-shadow: var(--btn-shadow-default-hover);
+    transform: translateY(-0.5px);
+  }
+
+  .ln-btn-danger-outline:active:not(:disabled) {
+    box-shadow: var(--btn-shadow-pressed);
+    transform: translateY(1px);
+  }
+
+  /* Disabled (Flat, opacity: 1, no elevation or movement) */
+  .ln-btn:disabled {
+    cursor: not-allowed;
+    border-color: var(--bg-disabled);
+    background: var(--bg-disabled);
+    color: var(--ink-disabled);
+    opacity: 1;
+    box-shadow: none;
+    transform: none;
+  }
+
+  .ln-btn-ghost:disabled {
+    border-color: transparent;
+    background: transparent;
+  }
+
+  /* ─── Icon Buttons (Toolbar & Utility Triggers) ─── */
+  .ln-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--ink-secondary);
+    cursor: pointer;
+    user-select: none;
+    transition:
+      border-color var(--dur-fast) var(--ease-ink),
+      background var(--dur-fast) var(--ease-ink),
+      color var(--dur-fast) var(--ease-ink),
+      box-shadow var(--dur-fast) var(--ease-ink),
+      transform var(--dur-fast) var(--ease-ink);
+  }
+
+  .ln-icon-btn:hover:not(:disabled) {
+    background: var(--state-hover);
+    color: var(--ink-primary);
+  }
+
+  .ln-icon-btn:active:not(:disabled) {
+    background: var(--state-pressed);
+    transform: translateY(0.5px);
+  }
+
+  .ln-icon-btn-tactile {
+    border-color: var(--border-strong);
+    border-bottom-color: color-mix(in oklab, var(--border-strong) 80%, var(--ink-primary));
+    background: linear-gradient(
+      180deg,
+      var(--bg-elevated) 0%,
+      color-mix(in oklab, var(--bg-elevated) 96%, var(--ink-primary)) 100%
+    );
+    box-shadow: var(--btn-shadow-default);
+  }
+
+  .ln-icon-btn-tactile:hover:not(:disabled) {
+    border-color: color-mix(in oklab, var(--border-strong) 70%, var(--ink-primary));
+    background: linear-gradient(180deg, var(--bg-elevated) 0%, var(--bg-subtle) 100%);
+    box-shadow: var(--btn-shadow-default-hover);
+    transform: translateY(-0.5px);
+  }
+
+  .ln-icon-btn-tactile:active:not(:disabled) {
+    box-shadow: var(--btn-shadow-pressed);
+    transform: translateY(1px);
+  }
+
+  .ln-icon-btn-active {
+    border-color: var(--border-hairline);
+    background: var(--bg-subtle);
+    color: var(--ink-primary);
+    box-shadow: var(--btn-shadow-pressed);
+  }
+
+  .ln-icon-btn-active:hover:not(:disabled) {
+    background: var(--bg-active);
+    color: var(--ink-primary);
+  }
+
+  .ln-icon-btn-accent {
+    border-color: color-mix(in oklab, var(--accent) 30%, transparent);
+    background: var(--accent-soft);
+    color: var(--accent);
+    box-shadow: var(--btn-shadow-pressed);
+  }
+
+  .ln-icon-btn-accent:hover:not(:disabled) {
+    background: color-mix(in oklab, var(--accent) 16%, transparent);
+    color: var(--accent);
+  }
+
+  .ln-icon-btn-dirty {
+    color: var(--accent);
+  }
+
+  .ln-icon-btn-dirty:hover:not(:disabled) {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .ln-icon-btn-danger:hover:not(:disabled) {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+
+  .ln-icon-btn:disabled {
+    cursor: not-allowed;
+    color: var(--ink-disabled);
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+    transform: none;
+    opacity: 1;
+  }
+
+  /* ─── Segmented Control (凹轨 + 凸起激活滑块) ─── */
+  .ln-segmented {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2.5px;
+    border: 1px solid var(--border-hairline);
+    border-radius: 8px;
+    background: var(--bg-subtle);
+    box-shadow: var(--surface-shadow-track);
+  }
+
+  .ln-segmented-item {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--ink-secondary);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.2;
+    cursor: pointer;
+    user-select: none;
+    transition:
+      background var(--dur-fast) var(--ease-ink),
+      color var(--dur-fast) var(--ease-ink),
+      border-color var(--dur-fast) var(--ease-ink),
+      box-shadow var(--dur-fast) var(--ease-ink);
+  }
+
+  .ln-segmented-item:hover:not([aria-checked="true"]):not(:disabled) {
+    color: var(--ink-primary);
+  }
+
+  .ln-segmented-item[aria-checked="true"] {
+    border-color: var(--border-hairline);
+    background: linear-gradient(
+      180deg,
+      var(--bg-elevated) 0%,
+      color-mix(in oklab, var(--bg-elevated) 96%, var(--ink-primary)) 100%
+    );
+    color: var(--ink-primary);
+    box-shadow: var(--surface-shadow-thumb);
+  }
+
+  .ln-segmented-item:disabled {
+    color: var(--ink-disabled);
+    cursor: not-allowed;
+  }
+
+  /* ─── Tactile Switch (凹轨 + 凸起圆珠) ─── */
+  .ln-switch {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    flex: none;
+    width: 36px;
+    height: 20px;
+    padding: 2px;
+    border: 1px solid var(--border-strong);
+    border-radius: 9999px;
+    background: var(--bg-subtle);
+    box-shadow: var(--surface-shadow-track);
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast) var(--ease-ink),
+      border-color var(--dur-fast) var(--ease-ink),
+      box-shadow var(--dur-fast) var(--ease-ink);
+  }
+
+  .ln-switch[aria-checked="true"] {
+    background: var(--accent);
+    border-color: color-mix(in oklab, var(--accent) 84%, #000000);
+    box-shadow: inset 0 1px 2px var(--shadow-pressed-color);
+  }
+
+  .ln-switch-thumb {
+    width: 14px;
+    height: 14px;
+    border-radius: 9999px;
+    background: linear-gradient(
+      180deg,
+      light-dark(#FFFFFF, #E7E2D8) 0%,
+      color-mix(in oklab, light-dark(#FFFFFF, #E7E2D8) 94%, var(--ink-primary)) 100%
+    );
+    box-shadow: var(--surface-shadow-thumb);
+    transition: transform var(--dur-fast) var(--ease-ink), background var(--dur-fast) var(--ease-ink);
+  }
+
+  .ln-switch[aria-checked="true"] .ln-switch-thumb {
+    background: var(--on-accent);
+    transform: translateX(16px);
+  }
+
+  .ln-switch:disabled {
+    cursor: not-allowed;
+    background: var(--bg-disabled);
+    border-color: var(--bg-disabled);
+    box-shadow: none;
+  }
+
+  /* ─── Recessed Inputs / Selects / Textareas (凹) ─── */
+  .ln-input,
+  .ln-select,
+  .ln-textarea {
+    border: 1px solid var(--border-strong);
+    border-top-color: color-mix(in oklab, var(--border-strong) 82%, var(--ink-primary));
+    border-radius: 8px;
+    background: var(--bg-canvas);
+    color: var(--ink-primary);
+    box-shadow: var(--surface-shadow-inset);
+    transition:
+      border-color var(--dur-fast) var(--ease-ink),
+      box-shadow var(--dur-fast) var(--ease-ink),
+      background-color var(--dur-fast) var(--ease-ink);
+  }
+
+  .ln-input:focus,
+  .ln-select:focus,
+  .ln-textarea:focus,
+  .ln-input-wrap:focus-within {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow:
+      var(--surface-shadow-inset),
+      0 0 0 2px color-mix(in oklab, var(--accent) 26%, transparent);
+  }
+
+  .ln-input:disabled,
+  .ln-select:disabled,
+  .ln-textarea:disabled {
+    cursor: not-allowed;
+    border-color: var(--bg-disabled);
+    background: var(--bg-disabled);
+    color: var(--ink-disabled);
+    box-shadow: none;
+  }
+
+  .ln-input-wrap {
+    border: 1px solid var(--border-strong);
+    border-top-color: color-mix(in oklab, var(--border-strong) 82%, var(--ink-primary));
+    border-radius: 8px;
+    background: var(--bg-elevated);
+    box-shadow: var(--surface-shadow-inset);
+    transition:
+      border-color var(--dur-fast) var(--ease-ink),
+      box-shadow var(--dur-fast) var(--ease-ink);
+  }
+
+  /* ─── Interactive Cards & Dropzone (卡片微浮 / 凹槽) ─── */
+  .ln-card-interactive {
+    border: 1px solid var(--border-hairline);
+    border-bottom-color: color-mix(in oklab, var(--border-hairline) 68%, var(--border-strong));
+    background: var(--bg-elevated);
+    box-shadow: var(--surface-shadow-card);
+    transition:
+      border-color var(--dur-fast) var(--ease-ink),
+      background-color var(--dur-fast) var(--ease-ink),
+      box-shadow var(--dur-fast) var(--ease-ink),
+      transform var(--dur-fast) var(--ease-ink);
+  }
+
+  .ln-card-interactive:hover:not(:disabled) {
+    border-color: var(--border-strong);
+    box-shadow: var(--surface-shadow-card-hover);
+  }
+
+  button.ln-card-interactive:hover:not(:disabled) {
+    transform: translateY(-0.5px);
+  }
+
+  button.ln-card-interactive:active:not(:disabled) {
+    box-shadow: var(--btn-shadow-pressed);
+    transform: translateY(0.5px);
+  }
+
+  .ln-card-interactive[data-selected="true"] {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    box-shadow:
+      inset 0 1px 0 var(--shadow-rim-top-color),
+      0 0 0 1px color-mix(in oklab, var(--accent) 28%, transparent);
+  }
+
+  .ln-dropzone {
+    border: 1px dashed var(--border-strong);
+    border-radius: 10px;
+    background: color-mix(in oklab, var(--bg-subtle) 55%, var(--bg-canvas));
+    box-shadow: var(--surface-shadow-inset);
+  }
+
+  /* ─── Floating Menus (浮) ─── */
+  .ln-menu {
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    background: var(--bg-elevated);
+    color: var(--ink-primary);
+    box-shadow: var(--shadow-popover);
+    transform-origin: top left;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .ln-menu {
+      animation: ln-menu-in var(--dur-fast) var(--ease-ink) both;
+    }
+  }
+
+  @keyframes ln-menu-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.97);
+    }
+  }
+
+  .ln-menu-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--ink-primary);
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+    transition:
+      background-color var(--dur-fast) var(--ease-ink),
+      color var(--dur-fast) var(--ease-ink);
+  }
+
+  .ln-menu-item:hover:not(:disabled),
+  .ln-menu-item:focus-visible {
+    background: var(--state-hover);
+    outline: none;
+  }
+
+  .ln-menu-item:focus-visible {
+    box-shadow: inset 0 0 0 1.5px var(--accent);
+  }
+
+  .ln-menu-item:active:not(:disabled) {
+    background: var(--state-pressed);
+  }
+
+  .ln-menu-item:disabled {
+    color: var(--ink-disabled);
+    cursor: not-allowed;
+  }
+
+  .ln-menu-item-accent {
+    color: var(--accent);
+    font-weight: 500;
+  }
+
+  .ln-menu-item-accent:hover:not(:disabled),
+  .ln-menu-item-accent:focus-visible {
+    background: var(--accent-soft);
+  }
+
+  /* ─── Flat Read-Only Surfaces: Notices & Badges (平) ─── */
+  .ln-notice {
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 12.5px;
+    line-height: 1.55;
+    box-shadow: none;
+  }
+
+  .ln-notice-info {
+    border: 1px solid color-mix(in oklab, var(--accent) 28%, transparent);
+    background: var(--accent-soft);
+    color: var(--ink-primary);
+  }
+
+  .ln-notice-success {
+    border: 1px solid var(--sage-border);
+    background: var(--sage-soft);
+    color: var(--sage);
+  }
+
+  .ln-notice-warning {
+    border: 1px solid var(--amber-border);
+    background: var(--amber-soft);
+    color: var(--ink-primary);
+  }
+
+  .ln-notice-danger {
+    border: 1px solid var(--danger-border);
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+
+  .ln-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1.5px 7px;
+    border-radius: 9999px;
+    border: 1px solid var(--border-hairline);
+    background: var(--bg-subtle);
+    color: var(--ink-secondary);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.4;
+    white-space: nowrap;
+    box-shadow: none;
+  }
+
+  /* Keyboard & touch accessible hover actions */
+  .ln-hover-actions {
+    opacity: 0;
+    transition: opacity var(--dur-fast) var(--ease-ink);
+  }
+
+  .group:hover .ln-hover-actions,
+  .group:focus-within .ln-hover-actions,
+  .ln-hover-actions:focus-within {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    .ln-hover-actions {
+      opacity: 1;
+    }
+  }
+}
+
+@media (forced-colors: active) {
+  .ln-btn,
+  .ln-icon-btn-tactile,
+  .ln-segmented,
+  .ln-segmented-item[aria-checked="true"],
+  .ln-switch,
+  .ln-input,
+  .ln-select,
+  .ln-textarea,
+  .ln-card-interactive,
+  .ln-menu,
+  dialog.ln-dialog {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .ln-btn:disabled {
+    border-color: GrayText;
+    color: GrayText;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+  }
+
+  .ln-btn:hover:not(:disabled),
+  .ln-btn:active:not(:disabled),
+  .ln-icon-btn:hover:not(:disabled),
+  .ln-icon-btn:active:not(:disabled),
+  button.ln-card-interactive:hover:not(:disabled),
+  button.ln-card-interactive:active:not(:disabled) {
+    transform: none !important;
   }
 
   progress.ln-progress {

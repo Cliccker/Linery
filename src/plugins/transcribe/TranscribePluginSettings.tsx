@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../../stores/useAppStore';
 import { api, extractErrorMessage } from '../../lib/tauri';
+import { Button } from '../../components/ui';
 import type { AsrDownloadProgress } from '../../types';
 import { formatBytes, useTranscribeStore } from './useTranscribeStore';
 
@@ -97,15 +98,17 @@ export function TranscribePluginSettings() {
             下载后即可在本机离线转写音视频（约 260 MB），本地数据可在下方统一清理。
           </p>
         </div>
-        <button
-          type="button"
-          disabled={statusLoading || downloading}
+        <Button
+          variant="default"
+          size="xs"
+          loading={statusLoading}
+          disabled={downloading}
+          icon={<RefreshCw className="w-3 h-3" />}
           onClick={() => refreshStatus()}
-          className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-md text-[11.5px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-subtle)] text-[var(--ink-secondary)] disabled:opacity-50"
+          className="shrink-0"
         >
-          <RefreshCw className={`w-3 h-3 ${statusLoading ? 'animate-spin' : ''}`} />
-          <span>重新检测</span>
-        </button>
+          重新检测
+        </Button>
       </div>
 
       {/* Download Progress */}
@@ -123,17 +126,16 @@ export function TranscribePluginSettings() {
                 : ''}
             </span>
           </div>
-          <div className="h-1.5 w-full rounded-full bg-[var(--bg-elevated)] overflow-hidden">
-            <div
-              className="h-full bg-[var(--accent)] transition-all duration-150"
-              style={{ width: pct !== null ? `${pct}%` : '35%' }}
-            />
-          </div>
+          {pct !== null ? (
+            <progress aria-label="识别包下载进度" className="ln-progress" max={100} value={pct} />
+          ) : (
+            <progress aria-label="识别包下载进度" className="ln-progress" />
+          )}
         </div>
       )}
 
       {errorMsg && (
-        <div className="text-[11.5px] text-[var(--danger)] bg-[var(--bg-elevated)] border border-[var(--danger)]/30 rounded-md px-2.5 py-1.5">
+        <div role="alert" className="ln-notice ln-notice-danger">
           {errorMsg}
         </div>
       )}
@@ -141,23 +143,23 @@ export function TranscribePluginSettings() {
       {/* Action buttons */}
       <div className="flex flex-wrap items-center gap-2">
         {!downloading ? (
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            size="sm"
+            icon={<Download className="w-3.5 h-3.5" />}
             onClick={handleDownload}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span>{status?.ready ? '检查完整性' : '下载识别包'}</span>
-          </button>
+            {status?.ready ? '检查完整性' : '下载识别包'}
+          </Button>
         ) : (
-          <button
-            type="button"
+          <Button
+            variant="default"
+            size="sm"
+            icon={<XCircle className="w-3.5 h-3.5" />}
             onClick={handleCancelDownload}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-medium border border-[var(--border-strong)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-subtle)] text-[var(--ink-primary)]"
           >
-            <XCircle className="w-3.5 h-3.5" />
-            <span>取消下载</span>
-          </button>
+            取消下载
+          </Button>
         )}
       </div>
     </div>

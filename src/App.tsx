@@ -16,7 +16,9 @@ import { SettingsModal } from './components/Settings/SettingsModal';
 import { UpdateDialog } from './components/Update/UpdateDialog';
 import { QuickSwitcher } from './components/QuickSwitcher';
 import { StatusBar } from './components/StatusBar';
+import { Button, IconButton } from './components/ui';
 import { BUILTIN_PLUGINS, getEnabledPlugins } from './plugins/registry';
+import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 
 export default function App() {
   const workspace = useAppStore((s) => s.workspace);
@@ -55,6 +57,7 @@ export default function App() {
   const failUpdateCheck = useAppStore((s) => s.failUpdateCheck);
   const cancelTypographyAdjust = useAppStore((s) => s.cancelTypographyAdjust);
   const showToast = useAppStore((s) => s.showToast);
+  const clearToast = useAppStore((s) => s.clearToast);
 
   const activePlugins = getEnabledPlugins(enabledPlugins);
 
@@ -580,7 +583,7 @@ export default function App() {
       {externalConflict && (
         <div
           role="alert"
-          className="shrink-0 px-4 py-2 bg-[var(--accent-soft)] border-b border-[var(--accent)] flex flex-wrap items-center justify-between gap-2 text-[12.5px]"
+          className="shrink-0 px-4 py-2 bg-[var(--amber-soft)] border-b border-[var(--amber-border)] flex flex-wrap items-center justify-between gap-2 text-[12.5px]"
         >
           <span className="text-[var(--ink-primary)]">
             {externalConflict.kind === 'deleted'
@@ -589,8 +592,9 @@ export default function App() {
           </span>
           <div className="flex items-center gap-1.5">
             {externalConflict.kind === 'modified' && (
-              <button
-                type="button"
+              <Button
+                variant="default"
+                size="xs"
                 onClick={async () => {
                   if (!currentFilePath) return;
                   try {
@@ -601,25 +605,24 @@ export default function App() {
                     showToast(extractErrorMessage(err), 'error');
                   }
                 }}
-                className="px-2.5 py-1 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--ink-primary)]"
               >
                 加载外部版本
-              </button>
+              </Button>
             )}
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="xs"
               onClick={() => handleSave({ force: true })}
-              className="px-2.5 py-1 rounded-md bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white"
             >
               {externalConflict.kind === 'deleted' ? '重新保存文档' : '覆盖外部文件'}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="default"
+              size="xs"
               onClick={() => handleSave({ saveAs: true })}
-              className="px-2.5 py-1 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--ink-primary)]"
             >
               另存为副本
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -672,20 +675,34 @@ export default function App() {
         ) : null;
       })}
 
-      {/* Subtle Toast */}
+      {/* Floating Toast (浮层统一光影 + 图标语义 + 可关闭) */}
       {toast && (
         <div
-          role="status"
-          aria-live="polite"
-          className={`fixed bottom-10 right-4 z-50 max-w-sm px-3.5 py-2 rounded-lg text-[12.5px] shadow-md border ${
+          role={toast.kind === 'error' ? 'alert' : 'status'}
+          aria-live={toast.kind === 'error' ? 'assertive' : 'polite'}
+          className={`fixed bottom-10 right-4 z-50 max-w-sm flex items-start gap-2 pl-3 pr-2 py-2 rounded-lg text-[12.5px] bg-[var(--bg-elevated)] shadow-[var(--shadow-popover)] border ${
             toast.kind === 'error'
-              ? 'bg-[var(--bg-elevated)] border-[var(--danger)] text-[var(--danger)]'
+              ? 'border-[var(--danger-border)] text-[var(--danger)]'
               : toast.kind === 'success'
-              ? 'bg-[var(--bg-elevated)] border-[var(--sage)] text-[var(--sage)]'
-              : 'bg-[var(--bg-elevated)] border-[var(--border-strong)] text-[var(--ink-primary)]'
+              ? 'border-[var(--sage-border)] text-[var(--sage)]'
+              : 'border-[var(--border-strong)] text-[var(--ink-primary)]'
           }`}
         >
-          {toast.text}
+          {toast.kind === 'error' ? (
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+          ) : toast.kind === 'success' ? (
+            <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+          ) : (
+            <Info className="w-4 h-4 shrink-0 mt-0.5 text-[var(--ink-secondary)]" aria-hidden="true" />
+          )}
+          <span className="leading-snug flex-1 min-w-0">{toast.text}</span>
+          <IconButton
+            onClick={clearToast}
+            aria-label="关闭提示"
+            className="p-0.5 -mr-0.5 shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </IconButton>
         </div>
       )}
     </div>

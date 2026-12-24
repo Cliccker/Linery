@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { Monitor, Moon, Sun, Type } from 'lucide-react';
 import { useAppStore } from '../stores/useAppStore';
 import { computeWordStats } from '../lib/markdown';
+import { IconButton } from './ui';
 import type { ThemePreference } from '../types';
 
 export function StatusBar() {
@@ -30,7 +31,7 @@ export function StatusBar() {
   return (
     <footer
       className={`h-[28px] shrink-0 flex items-center justify-between px-3 border-t border-[var(--border-hairline)] bg-[var(--bg-sidebar)] text-[11.5px] text-[var(--ink-secondary)] select-none transition-opacity duration-200 ${
-        focusMode ? 'opacity-0 hover:opacity-100' : 'opacity-100'
+        focusMode ? 'opacity-0 hover:opacity-100 focus-within:opacity-100' : 'opacity-100'
       }`}
     >
       <div className="flex items-center gap-3 tabular-nums">
@@ -53,32 +54,30 @@ export function StatusBar() {
         </span>
       </div>
 
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
+      <div className="flex items-center gap-1.5">
+        <IconButton
           onClick={() => setFontPreset(fontPreset === 'serif' ? 'sans' : 'serif')}
           title="切换正文字体"
-          className="flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] transition-colors"
+          className="px-1.5 py-0.5 text-[11.5px] rounded-md"
         >
-          <Type className="w-3 h-3" />
+          <Type className="w-3 h-3" aria-hidden="true" />
           <span>{fontPreset === 'serif' ? '衬线体' : '无衬线体'}</span>
-        </button>
+        </IconButton>
 
-        <button
-          type="button"
+        <IconButton
           onClick={cycleTheme}
           title={`切换主题（当前：${themeLabel}）`}
-          className="flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] transition-colors"
+          className="px-1.5 py-0.5 text-[11.5px] rounded-md"
         >
           {theme === 'system' ? (
-            <Monitor className="w-3 h-3" />
+            <Monitor className="w-3 h-3" aria-hidden="true" />
           ) : theme === 'light' ? (
-            <Sun className="w-3 h-3" />
+            <Sun className="w-3 h-3" aria-hidden="true" />
           ) : (
-            <Moon className="w-3 h-3" />
+            <Moon className="w-3 h-3" aria-hidden="true" />
           )}
           <span>{themeLabel}</span>
-        </button>
+        </IconButton>
       </div>
     </footer>
   );

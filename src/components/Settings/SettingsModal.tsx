@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { confirm } from '@tauri-apps/plugin-dialog';
+import { openUrl } from '@tauri-apps/plugin-opener';
 import {
   Download,
+  ExternalLink,
   HardDrive,
+  Info,
   Keyboard,
   Monitor,
   Moon,
@@ -18,14 +21,59 @@ import { useAppStore } from '../../stores/useAppStore';
 import { api, extractErrorMessage } from '../../lib/tauri';
 import { BUILTIN_PLUGINS } from '../../plugins/registry';
 import type { LineryPlugin, PluginLocalDataInfo } from '../../plugins/types';
-import { APP_NAME, APP_VERSION } from '../../lib/appInfo';
-import type { AppPreferences, PandocEnvInfo, SettingsTab, ThemePreference } from '../../types';
+import {
+  APP_AUTHOR,
+  APP_AUTHOR_URL,
+  APP_LICENSE,
+  APP_LICENSE_URL,
+  APP_NAME,
+  APP_VERSION,
+  GITHUB_REPO_URL,
+} from '../../lib/appInfo';
+import { Button, IconButton, SegmentedControl, Switch, type SegmentedOption } from '../ui';
+import type { AppPreferences, FontPreset, PandocEnvInfo, SettingsTab, ThemePreference } from '../../types';
 
 const NAV_ITEMS: { id: SettingsTab; label: string; icon: typeof Palette }[] = [
   { id: 'general', label: '外观与编辑', icon: Palette },
   { id: 'export', label: 'Pandoc 导出', icon: Download },
   { id: 'plugins', label: '插件', icon: Puzzle },
-  { id: 'shortcuts', label: '快捷键与关于', icon: Keyboard },
+  { id: 'shortcuts', label: '快捷键', icon: Keyboard },
+  { id: 'about', label: '关于', icon: Info },
+];
+
+const THEME_OPTIONS: SegmentedOption<ThemePreference>[] = [
+  {
+    id: 'system',
+    label: (
+      <>
+        <Monitor className="w-3.5 h-3.5" aria-hidden="true" />
+        <span>跟随系统</span>
+      </>
+    ),
+  },
+  {
+    id: 'light',
+    label: (
+      <>
+        <Sun className="w-3.5 h-3.5" aria-hidden="true" />
+        <span>浅色</span>
+      </>
+    ),
+  },
+  {
+    id: 'dark',
+    label: (
+      <>
+        <Moon className="w-3.5 h-3.5" aria-hidden="true" />
+        <span>深色</span>
+      </>
+    ),
+  },
+];
+
+const FONT_OPTIONS: SegmentedOption<FontPreset>[] = [
+  { id: 'serif', label: '衬线体' },
+  { id: 'sans', label: '无衬线体' },
 ];
 
 const SHORTCUTS = [
@@ -236,446 +284,418 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
 
   return (
     <>
-    <dialog
-      ref={dialogRef}
-      {...({ closedby: 'any' } as Record<string, string>)}
-      aria-labelledby="settings-modal-title"
-      onClose={() => setOpen(false)}
-      className="ln-dialog !max-w-[min(740px,94vw)] !h-[min(560px,86vh)]"
-    >
-      {/* Top Header */}
-      <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--border-hairline)] shrink-0">
-        <h1
-          id="settings-modal-title"
-          className="text-[15px] font-semibold text-[var(--ink-primary)]"
-        >
-          设置
-        </h1>
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          aria-label="关闭设置"
-          className="p-1.5 rounded-md text-[var(--ink-muted)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
-        >
-          <X className="w-4 h-4" />
-        </button>
-      </div>
+      <dialog
+        ref={dialogRef}
+        {...({ closedby: 'any' } as Record<string, string>)}
+        aria-labelledby="settings-modal-title"
+        onClose={() => setOpen(false)}
+        className="ln-dialog !max-w-[min(740px,94vw)] !h-[min(560px,86vh)]"
+      >
+        {/* Top Header */}
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[var(--border-hairline)] shrink-0">
+          <h1
+            id="settings-modal-title"
+            className="text-[15px] font-semibold text-[var(--ink-primary)]"
+          >
+            设置
+          </h1>
+          <IconButton
+            tone="danger"
+            onClick={() => setOpen(false)}
+            aria-label="关闭设置"
+            className="p-1.5"
+          >
+            <X className="w-4 h-4" />
+          </IconButton>
+        </div>
 
-      {/* Body: Left Nav + Right Panel */}
-      <div className="flex-1 min-h-0 flex overflow-hidden">
-        <nav
-          aria-label="设置分类"
-          className="w-[168px] shrink-0 border-r border-[var(--border-hairline)] bg-[var(--bg-sidebar)] p-2 flex flex-col gap-0.5 select-none"
-        >
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = tab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTab(item.id)}
-                className={`flex items-center gap-2 px-2.5 py-2 rounded-lg text-[13px] text-left transition-colors ${
-                  active
-                    ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
-                    : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]'
-                }`}
-              >
-                <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-[var(--accent)]' : 'text-[var(--ink-muted)]'}`} />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="ln-scroll flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-5 text-[13px]">
-          {tab === 'general' && (
-            <>
-              <section className="flex flex-col gap-2.5">
-                <h2 className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
-                  纸墨外观
-                </h2>
-
-                <div className="flex items-center justify-between gap-4">
-                  <div>
-                    <div className="text-[var(--ink-primary)]">主题色彩</div>
-                    <div className="text-[11.5px] text-[var(--ink-secondary)]">
-                      默认跟随系统切换浅色与深色纸墨主题
-                    </div>
-                  </div>
-                  <div className="flex items-center p-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-hairline)]">
-                    {(
-                      [
-                        { id: 'system', label: '跟随系统', Icon: Monitor },
-                        { id: 'light', label: '浅色', Icon: Sun },
-                        { id: 'dark', label: '深色', Icon: Moon },
-                      ] as { id: ThemePreference; label: string; Icon: typeof Sun }[]
-                    ).map(({ id, label, Icon }) => (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => setTheme(id)}
-                        className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[12px] transition-colors ${
-                          theme === id
-                            ? 'bg-[var(--bg-elevated)] text-[var(--ink-primary)] font-medium shadow-xs'
-                            : 'text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
-                        }`}
-                      >
-                        <Icon className="w-3.5 h-3.5" />
-                        <span>{label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-4 pt-1">
-                  <div>
-                    <div className="text-[var(--ink-primary)]">正文阅读字体</div>
-                    <div className="text-[11.5px] text-[var(--ink-secondary)]">
-                      适用于实时渲染模式的正文排版
-                    </div>
-                  </div>
-                  <div className="flex items-center p-0.5 rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-hairline)]">
-                    <button
-                      type="button"
-                      onClick={() => setFontPreset('serif')}
-                      className={`px-3 py-1 rounded-md text-[12px] ${
-                        fontPreset === 'serif'
-                          ? 'bg-[var(--bg-elevated)] text-[var(--ink-primary)] font-medium shadow-xs'
-                          : 'text-[var(--ink-secondary)]'
-                      }`}
-                    >
-                      衬线体
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setFontPreset('sans')}
-                      className={`px-3 py-1 rounded-md text-[12px] ${
-                        fontPreset === 'sans'
-                          ? 'bg-[var(--bg-elevated)] text-[var(--ink-primary)] font-medium shadow-xs'
-                          : 'text-[var(--ink-secondary)]'
-                      }`}
-                    >
-                      无衬线体
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between gap-4 pt-1">
-                  <div>
-                    <div className="text-[var(--ink-primary)]">行距与页宽</div>
-                    <div className="text-[11.5px] text-[var(--ink-secondary)]">
-                      调节时隐藏此窗口，直接在当前文档实时预览
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="text-[11.5px] text-[var(--ink-secondary)] tabular-nums px-2 py-1 rounded-md bg-[var(--bg-subtle)] border border-[var(--border-hairline)]">
-                      {preferences.editorLineHeight.toFixed(2)} · {preferences.editorPageWidth}px
-                    </span>
-                    <button
-                      type="button"
-                      onClick={startTypographyAdjust}
-                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[12px] font-medium bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
-                    >
-                      <SlidersHorizontal className="w-3.5 h-3.5 text-[var(--accent)]" />
-                      <span>调节行距与页宽</span>
-                    </button>
-                  </div>
-                </div>
-              </section>
-
-              <hr className="border-[var(--border-hairline)]" />
-
-              <section className="flex flex-col gap-3">
-                <h2 className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
-                  编辑器与保存
-                </h2>
-
-                <div className="flex items-center justify-between gap-4">
-                  <div>
-                    <div className="text-[var(--ink-primary)]">默认启动编辑模式</div>
-                    <div className="text-[11.5px] text-[var(--ink-secondary)]">
-                      写作中可随时按 Ctrl + / 切换
-                    </div>
-                  </div>
-                  <select
-                    value={preferences.defaultMode}
-                    onChange={(e) =>
-                      updatePref('defaultMode', e.target.value as 'wysiwyg' | 'source')
-                    }
-                    className="px-2.5 py-1.5 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-[12.5px]"
-                  >
-                    <option value="wysiwyg">实时渲染模式</option>
-                    <option value="source">纯源码模式</option>
-                  </select>
-                </div>
-
-                <label className="flex items-center justify-between gap-4 cursor-pointer">
-                  <div>
-                    <div className="text-[var(--ink-primary)]">自动保存</div>
-                    <div className="text-[11.5px] text-[var(--ink-secondary)]">
-                      停止输入后自动保存，遇到外部修改冲突时自动暂停
-                    </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={preferences.autoSaveEnabled}
-                    onChange={(e) => updatePref('autoSaveEnabled', e.target.checked)}
-                    className="w-4 h-4 accent-[var(--accent)]"
+        {/* Body: Left Nav + Right Panel */}
+        <div className="flex-1 min-h-0 flex overflow-hidden">
+          <nav
+            aria-label="设置分类"
+            className="w-[168px] shrink-0 border-r border-[var(--border-hairline)] bg-[var(--bg-sidebar)] p-2 flex flex-col gap-0.5 select-none"
+          >
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = tab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => setTab(item.id)}
+                  className={`flex items-center gap-2 px-2.5 py-2 rounded-lg text-[13px] text-left transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
+                      : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]'
+                  }`}
+                >
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${
+                      active ? 'text-[var(--accent)]' : 'text-[var(--ink-muted)]'
+                    }`}
                   />
-                </label>
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
 
-                {preferences.autoSaveEnabled && (
+          <div className="ln-scroll flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-5 text-[13px]">
+            {tab === 'general' && (
+              <>
+                <section className="flex flex-col gap-3">
+                  <h2 className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
+                    纸墨外观
+                  </h2>
+
                   <div className="flex items-center justify-between gap-4">
-                    <div className="text-[var(--ink-secondary)] text-[12.5px]">
-                      自动保存延迟
+                    <div>
+                      <div className="text-[var(--ink-primary)]">主题色彩</div>
+                      <div className="text-[11.5px] text-[var(--ink-secondary)]">
+                        默认跟随系统切换浅色与深色纸墨主题
+                      </div>
+                    </div>
+                    <SegmentedControl
+                      value={theme}
+                      onChange={setTheme}
+                      options={THEME_OPTIONS}
+                      ariaLabel="主题色彩"
+                      itemClassName="px-2.5 py-1"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4 pt-1">
+                    <div>
+                      <div className="text-[var(--ink-primary)]">正文阅读字体</div>
+                      <div className="text-[11.5px] text-[var(--ink-secondary)]">
+                        适用于实时渲染模式的正文排版
+                      </div>
+                    </div>
+                    <SegmentedControl
+                      value={fontPreset}
+                      onChange={setFontPreset}
+                      options={FONT_OPTIONS}
+                      ariaLabel="正文阅读字体"
+                      itemClassName="px-3 py-1"
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4 pt-1">
+                    <div>
+                      <div className="text-[var(--ink-primary)]">行距与页宽</div>
+                      <div className="text-[11.5px] text-[var(--ink-secondary)]">
+                        调节时隐藏此窗口，直接在当前文档实时预览
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="ln-badge tabular-nums">
+                        {preferences.editorLineHeight.toFixed(2)} · {preferences.editorPageWidth}px
+                      </span>
+                      <Button
+                        variant="default"
+                        size="sm"
+                        icon={<SlidersHorizontal className="w-3.5 h-3.5 text-[var(--accent)]" />}
+                        onClick={startTypographyAdjust}
+                      >
+                        调节行距与页宽
+                      </Button>
+                    </div>
+                  </div>
+                </section>
+
+                <hr className="border-[var(--border-hairline)]" />
+
+                <section className="flex flex-col gap-3">
+                  <h2 className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
+                    编辑器与保存
+                  </h2>
+
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <div className="text-[var(--ink-primary)]">默认启动编辑模式</div>
+                      <div className="text-[11.5px] text-[var(--ink-secondary)]">
+                        写作中可随时按 Ctrl + / 切换
+                      </div>
                     </div>
                     <select
-                      value={preferences.autoSaveDelayMs}
-                      onChange={(e) => updatePref('autoSaveDelayMs', Number(e.target.value))}
-                      className="px-2.5 py-1 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-[12.5px] tabular-nums"
+                      value={preferences.defaultMode}
+                      onChange={(e) =>
+                        updatePref('defaultMode', e.target.value as 'wysiwyg' | 'source')
+                      }
+                      className="ln-select px-2.5 py-1.5 text-[12.5px]"
                     >
-                      <option value={800}>0.8 秒</option>
-                      <option value={1200}>1.2 秒（推荐）</option>
-                      <option value={3000}>3 秒</option>
-                      <option value={5000}>5 秒</option>
+                      <option value="wysiwyg">实时渲染模式</option>
+                      <option value="source">纯源码模式</option>
                     </select>
                   </div>
-                )}
-              </section>
-            </>
-          )}
 
-          {tab === 'export' && (
-            <section className="flex flex-col gap-3.5">
-              <div>
-                <h2 className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
-                  Pandoc 导出默认配置
-                </h2>
-                <p className="text-[12px] text-[var(--ink-secondary)] mt-0.5">
-                  {pandocEnv?.available
-                    ? `已就绪：${pandocEnv.version ?? 'Pandoc'}${
-                        pandocEnv.pdfEngines.length > 0
-                          ? ` · PDF 引擎：${pandocEnv.pdfEngines.join(', ')}`
-                          : ' · 未检测到本地 PDF 引擎'
-                      }`
-                    : '未检测到 Pandoc，请在下方指定程序路径'}
-                </p>
-              </div>
-
-              <label className="flex flex-col gap-1">
-                <span className="text-[12px] text-[var(--ink-secondary)]">
-                  Pandoc 程序路径（留空则自动查找）
-                </span>
-                <input
-                  value={preferences.pandocPath}
-                  onChange={(e) => updatePref('pandocPath', e.target.value)}
-                  placeholder="pandoc"
-                  className="px-2.5 py-1.5 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-[12.5px]"
-                />
-              </label>
-
-              <div className="grid grid-cols-2 gap-3">
-                <label className="flex flex-col gap-1">
-                  <span className="text-[12px] text-[var(--ink-secondary)]">默认导出格式</span>
-                  <select
-                    value={preferences.pandocDefaultFormat}
-                    onChange={(e) => updatePref('pandocDefaultFormat', e.target.value)}
-                    className="px-2.5 py-1.5 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-[12.5px]"
-                  >
-                    <option value="docx">Word (.docx)</option>
-                    <option value="html">独立 HTML (.html)</option>
-                    <option value="pdf">PDF (.pdf)</option>
-                    <option value="epub">EPUB (.epub)</option>
-                    <option value="latex">LaTeX (.tex)</option>
-                    <option value="rtf">RTF (.rtf)</option>
-                  </select>
-                </label>
-
-                <label className="flex flex-col gap-1">
-                  <span className="text-[12px] text-[var(--ink-secondary)]">默认 PDF 引擎</span>
-                  <input
-                    value={preferences.pandocDefaultPdfEngine}
-                    onChange={(e) => updatePref('pandocDefaultPdfEngine', e.target.value)}
-                    placeholder={pandocEnv?.pdfEngines[0] ?? '如 typst 或 xelatex'}
-                    className="px-2.5 py-1.5 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-[12.5px]"
-                  />
-                </label>
-              </div>
-
-              <label className="flex flex-col gap-1">
-                <span className="text-[12px] text-[var(--ink-secondary)]">
-                  默认 Word 样式模板
-                </span>
-                <input
-                  value={preferences.pandocDefaultReferenceDoc}
-                  onChange={(e) => updatePref('pandocDefaultReferenceDoc', e.target.value)}
-                  placeholder="可选：本地 .docx 模板路径"
-                  className="px-2.5 py-1.5 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-[12.5px]"
-                />
-              </label>
-
-              <label className="flex flex-col gap-1">
-                <span className="text-[12px] text-[var(--ink-secondary)]">
-                  自定义命令行参数
-                </span>
-                <input
-                  value={preferences.pandocDefaultExtraArgs}
-                  onChange={(e) => updatePref('pandocDefaultExtraArgs', e.target.value)}
-                  placeholder="例如 --shift-heading-level-by=-1"
-                  className="px-2.5 py-1.5 rounded-md bg-[var(--bg-canvas)] border border-[var(--border-strong)] text-[12.5px]"
-                />
-              </label>
-
-              <div className="flex flex-col gap-2 pt-1">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={preferences.pandocDefaultToc}
-                    onChange={(e) => updatePref('pandocDefaultToc', e.target.checked)}
-                    className="accent-[var(--accent)]"
-                  />
-                  <span>导出时默认生成目录</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={preferences.pandocDefaultNumberSections}
-                    onChange={(e) => updatePref('pandocDefaultNumberSections', e.target.checked)}
-                    className="accent-[var(--accent)]"
-                  />
-                  <span>导出时默认章节编号</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={preferences.pandocDefaultEmbedPaperCss}
-                    onChange={(e) => updatePref('pandocDefaultEmbedPaperCss', e.target.checked)}
-                    className="accent-[var(--accent)]"
-                  />
-                  <span>导出 HTML 时默认内嵌纸墨阅读样式</span>
-                </label>
-              </div>
-            </section>
-          )}
-
-          {tab === 'plugins' && (
-            <section className="flex flex-col gap-3">
-              <div>
-                <h2 className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
-                  已安装插件
-                </h2>
-                <p className="text-[12px] text-[var(--ink-secondary)] mt-0.5">
-                  按需启用扩展功能，停用后将隐藏对应入口。
-                </p>
-              </div>
-
-              {BUILTIN_PLUGINS.map((plugin) => {
-                const isEnabled = enabledPlugins[plugin.id] ?? plugin.defaultEnabled;
-                const SettingsSection = plugin.SettingsSection;
-                return (
-                  <div
-                    key={plugin.id}
-                    className="rounded-xl p-4 bg-[var(--bg-sidebar)] border border-[var(--border-hairline)]"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[14px] font-semibold text-[var(--ink-primary)]">
-                            {plugin.name}
-                          </span>
-                          <span className="text-[11px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-muted)] tabular-nums">
-                            v{plugin.version}
-                          </span>
-                        </div>
-                        <p className="text-[12px] text-[var(--ink-secondary)] mt-1 leading-relaxed">
-                          {plugin.description}
-                        </p>
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <div className="text-[var(--ink-primary)]">自动保存</div>
+                      <div className="text-[11.5px] text-[var(--ink-secondary)]">
+                        停止输入后自动保存，遇到外部修改冲突时自动暂停
                       </div>
-
-                      <label className="relative inline-flex items-center cursor-pointer shrink-0 mt-0.5">
-                        <input
-                          type="checkbox"
-                          checked={isEnabled}
-                          onChange={(e) => togglePlugin(plugin.id, e.target.checked)}
-                          aria-label={`启用或停用 ${plugin.name}`}
-                          className="sr-only peer"
-                        />
-                        <div className="w-9 h-5 rounded-full bg-[var(--border-strong)] peer-checked:bg-[var(--accent)] transition-colors after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:w-4 after:h-4 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-4" />
-                      </label>
                     </div>
-
-                    {isEnabled && SettingsSection && <SettingsSection />}
+                    <Switch
+                      checked={preferences.autoSaveEnabled}
+                      onChange={(checked) => updatePref('autoSaveEnabled', checked)}
+                      ariaLabel="自动保存"
+                    />
                   </div>
-                );
-              })}
 
-              {/* Unified Plugin Local Data Management */}
-              <div className="rounded-xl p-4 bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] space-y-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-[13px] font-semibold text-[var(--ink-primary)] flex items-center gap-1.5">
-                      <HardDrive className="w-3.5 h-3.5 text-[var(--ink-secondary)]" />
-                      <span>插件本地数据</span>
-                    </h3>
-                    <p className="text-[11.5px] text-[var(--ink-muted)] mt-0.5">
-                      集中查看并清理各插件下载或导入到本地的数据。
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={pluginDataLoading}
-                    onClick={() => refreshPluginData()}
-                    className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-md text-[11.5px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-subtle)] text-[var(--ink-secondary)] disabled:opacity-50"
-                  >
-                    <RefreshCw className={`w-3 h-3 ${pluginDataLoading ? 'animate-spin' : ''}`} />
-                    <span>刷新</span>
-                  </button>
-                </div>
-
-                <div className="divide-y divide-[var(--border-hairline)] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] overflow-hidden">
-                  {BUILTIN_PLUGINS.filter((p) => Boolean(p.getLocalDataInfo)).map((plugin) => {
-                    const info = pluginDataMap[plugin.id];
-                    const isClearing = clearingPluginId === plugin.id;
-                    return (
-                      <div
-                        key={plugin.id}
-                        className="flex items-center justify-between gap-3 px-3 py-2.5 text-[12px]"
-                      >
-                        <div className="min-w-0">
-                          <div className="font-medium text-[var(--ink-primary)]">
-                            {plugin.name}
-                          </div>
-                          <div className="text-[11.5px] text-[var(--ink-muted)] mt-0.5 tabular-nums">
-                            {info ? info.summary : '正在读取…'}
-                          </div>
-                        </div>
-                        {plugin.clearLocalData && (
-                          <button
-                            type="button"
-                            disabled={!info?.hasData || isClearing}
-                            onClick={() => handleClearPluginData(plugin)}
-                            className="shrink-0 flex items-center gap-1 px-2.5 py-1 rounded-md text-[11.5px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-subtle)] text-[var(--danger)] disabled:opacity-40"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                            <span>{isClearing ? '清理中…' : '清理数据'}</span>
-                          </button>
-                        )}
+                  {preferences.autoSaveEnabled && (
+                    <div className="flex items-center justify-between gap-4">
+                      <div className="text-[var(--ink-secondary)] text-[12.5px]">
+                        自动保存延迟
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </section>
-          )}
+                      <select
+                        value={preferences.autoSaveDelayMs}
+                        onChange={(e) => updatePref('autoSaveDelayMs', Number(e.target.value))}
+                        className="ln-select px-2.5 py-1.5 text-[12.5px] tabular-nums"
+                      >
+                        <option value={800}>0.8 秒</option>
+                        <option value={1200}>1.2 秒（推荐）</option>
+                        <option value={3000}>3 秒</option>
+                        <option value={5000}>5 秒</option>
+                      </select>
+                    </div>
+                  )}
+                </section>
+              </>
+            )}
 
-          {tab === 'shortcuts' && (
-            <section className="flex flex-col gap-4">
-              <div>
-                <h2 className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
-                  快捷键
-                </h2>
-                <div className="mt-2 rounded-lg border border-[var(--border-hairline)] overflow-hidden">
+            {tab === 'export' && (
+              <section className="flex flex-col gap-3.5">
+                <div>
+                  <h2 className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
+                    Pandoc 导出默认配置
+                  </h2>
+                  <p className="text-[12px] text-[var(--ink-secondary)] mt-0.5">
+                    {pandocEnv?.available
+                      ? `已就绪：${pandocEnv.version ?? 'Pandoc'}${
+                          pandocEnv.pdfEngines.length > 0
+                            ? ` · PDF 引擎：${pandocEnv.pdfEngines.join(', ')}`
+                            : ' · 未检测到本地 PDF 引擎'
+                        }`
+                      : '未检测到 Pandoc，请在下方指定程序路径'}
+                  </p>
+                </div>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-[12px] text-[var(--ink-secondary)]">
+                    Pandoc 程序路径（留空则自动查找）
+                  </span>
+                  <input
+                    value={preferences.pandocPath}
+                    onChange={(e) => updatePref('pandocPath', e.target.value)}
+                    placeholder="pandoc"
+                    className="ln-input px-2.5 py-1.5 text-[12.5px]"
+                  />
+                </label>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[12px] text-[var(--ink-secondary)]">默认导出格式</span>
+                    <select
+                      value={preferences.pandocDefaultFormat}
+                      onChange={(e) => updatePref('pandocDefaultFormat', e.target.value)}
+                      className="ln-select px-2.5 py-1.5 text-[12.5px]"
+                    >
+                      <option value="docx">Word (.docx)</option>
+                      <option value="html">独立 HTML (.html)</option>
+                      <option value="pdf">PDF (.pdf)</option>
+                      <option value="epub">EPUB (.epub)</option>
+                      <option value="latex">LaTeX (.tex)</option>
+                      <option value="rtf">RTF (.rtf)</option>
+                    </select>
+                  </label>
+
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[12px] text-[var(--ink-secondary)]">默认 PDF 引擎</span>
+                    <input
+                      value={preferences.pandocDefaultPdfEngine}
+                      onChange={(e) => updatePref('pandocDefaultPdfEngine', e.target.value)}
+                      placeholder={pandocEnv?.pdfEngines[0] ?? '如 typst 或 xelatex'}
+                      className="ln-input px-2.5 py-1.5 text-[12.5px]"
+                    />
+                  </label>
+                </div>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-[12px] text-[var(--ink-secondary)]">
+                    默认 Word 样式模板
+                  </span>
+                  <input
+                    value={preferences.pandocDefaultReferenceDoc}
+                    onChange={(e) => updatePref('pandocDefaultReferenceDoc', e.target.value)}
+                    placeholder="可选：本地 .docx 模板路径"
+                    className="ln-input px-2.5 py-1.5 text-[12.5px]"
+                  />
+                </label>
+
+                <label className="flex flex-col gap-1">
+                  <span className="text-[12px] text-[var(--ink-secondary)]">
+                    自定义命令行参数
+                  </span>
+                  <input
+                    value={preferences.pandocDefaultExtraArgs}
+                    onChange={(e) => updatePref('pandocDefaultExtraArgs', e.target.value)}
+                    placeholder="例如 --shift-heading-level-by=-1"
+                    className="ln-input px-2.5 py-1.5 text-[12.5px]"
+                  />
+                </label>
+
+                <div className="flex flex-col gap-2 pt-1">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={preferences.pandocDefaultToc}
+                      onChange={(e) => updatePref('pandocDefaultToc', e.target.checked)}
+                      className="accent-[var(--accent)]"
+                    />
+                    <span>导出时默认生成目录</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={preferences.pandocDefaultNumberSections}
+                      onChange={(e) => updatePref('pandocDefaultNumberSections', e.target.checked)}
+                      className="accent-[var(--accent)]"
+                    />
+                    <span>导出时默认章节编号</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={preferences.pandocDefaultEmbedPaperCss}
+                      onChange={(e) => updatePref('pandocDefaultEmbedPaperCss', e.target.checked)}
+                      className="accent-[var(--accent)]"
+                    />
+                    <span>导出 HTML 时默认内嵌纸墨阅读样式</span>
+                  </label>
+                </div>
+              </section>
+            )}
+
+            {tab === 'plugins' && (
+              <section className="flex flex-col gap-3">
+                <div>
+                  <h2 className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
+                    已安装插件
+                  </h2>
+                  <p className="text-[12px] text-[var(--ink-secondary)] mt-0.5">
+                    按需启用扩展功能，停用后将隐藏对应入口。
+                  </p>
+                </div>
+
+                {BUILTIN_PLUGINS.map((plugin) => {
+                  const isEnabled = enabledPlugins[plugin.id] ?? plugin.defaultEnabled;
+                  const SettingsSection = plugin.SettingsSection;
+                  return (
+                    <div
+                      key={plugin.id}
+                      className="rounded-xl p-4 bg-[var(--bg-sidebar)] border border-[var(--border-hairline)]"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <span className="text-[14px] font-semibold text-[var(--ink-primary)]">
+                              {plugin.name}
+                            </span>
+                            <span className="ln-badge tabular-nums font-mono">
+                              v{plugin.version}
+                            </span>
+                          </div>
+                          <p className="text-[12px] text-[var(--ink-secondary)] mt-1 leading-relaxed">
+                            {plugin.description}
+                          </p>
+                        </div>
+
+                        <Switch
+                          checked={isEnabled}
+                          onChange={(checked) => togglePlugin(plugin.id, checked)}
+                          ariaLabel={`启用或停用 ${plugin.name}`}
+                          className="mt-0.5"
+                        />
+                      </div>
+
+                      {isEnabled && SettingsSection && <SettingsSection />}
+                    </div>
+                  );
+                })}
+
+                {/* Unified Plugin Local Data Management */}
+                <div className="rounded-xl p-4 bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-[13px] font-semibold text-[var(--ink-primary)] flex items-center gap-1.5">
+                        <HardDrive className="w-3.5 h-3.5 text-[var(--ink-secondary)]" />
+                        <span>插件本地数据</span>
+                      </h3>
+                      <p className="text-[11.5px] text-[var(--ink-muted)] mt-0.5">
+                        集中查看并清理各插件下载或导入到本地的数据。
+                      </p>
+                    </div>
+                    <Button
+                      variant="default"
+                      size="xs"
+                      loading={pluginDataLoading}
+                      icon={<RefreshCw className="w-3 h-3" />}
+                      onClick={() => refreshPluginData()}
+                    >
+                      刷新
+                    </Button>
+                  </div>
+
+                  <div className="divide-y divide-[var(--border-hairline)] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] overflow-hidden">
+                    {BUILTIN_PLUGINS.filter((p) => Boolean(p.getLocalDataInfo)).map((plugin) => {
+                      const info = pluginDataMap[plugin.id];
+                      const isClearing = clearingPluginId === plugin.id;
+                      return (
+                        <div
+                          key={plugin.id}
+                          className="flex items-center justify-between gap-3 px-3 py-2.5 text-[12px]"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-medium text-[var(--ink-primary)]">
+                              {plugin.name}
+                            </div>
+                            <div className="text-[11.5px] text-[var(--ink-muted)] mt-0.5 tabular-nums">
+                              {info ? info.summary : '正在读取…'}
+                            </div>
+                          </div>
+                          {plugin.clearLocalData && (
+                            <Button
+                              variant="danger-outline"
+                              size="xs"
+                              loading={isClearing}
+                              disabled={!info?.hasData}
+                              icon={<Trash2 className="w-3 h-3" />}
+                              onClick={() => handleClearPluginData(plugin)}
+                            >
+                              {isClearing ? '清理中…' : '清理数据'}
+                            </Button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {tab === 'shortcuts' && (
+              <section className="flex flex-col gap-3">
+                <div>
+                  <h2 className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
+                    快捷键
+                  </h2>
+                  <p className="text-[12px] text-[var(--ink-secondary)] mt-0.5">
+                    常用编辑与窗口操作快捷键一览。
+                  </p>
+                </div>
+                <div className="rounded-lg border border-[var(--border-hairline)] overflow-hidden">
                   {SHORTCUTS.map((row, idx) => (
                     <div
                       key={row.keys}
@@ -690,43 +710,53 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                     </div>
                   ))}
                 </div>
-              </div>
+              </section>
+            )}
 
-              <div className="rounded-xl p-3.5 bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[13px] font-semibold text-[var(--ink-primary)]">
-                        {APP_NAME}
-                      </span>
-                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-secondary)] tabular-nums font-mono">
-                        v{APP_VERSION}
-                      </span>
-                      {updaterEnv?.isPortable && (
-                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] text-[var(--ink-secondary)]">
-                          便携版
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[11.5px] text-[var(--ink-secondary)] mt-0.5">
-                      轻盈的创意写作工具
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOpen(false);
-                      onCheckUpdates();
-                    }}
-                    className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[12px] font-medium bg-[var(--bg-elevated)] border border-[var(--border-strong)] hover:bg-[var(--bg-subtle)] text-[var(--accent)] transition-colors"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>检查更新</span>
-                  </button>
+            {tab === 'about' && (
+              <section className="flex flex-col gap-4">
+                <div>
+                  <h2 className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
+                    关于 {APP_NAME}
+                  </h2>
+                  <p className="text-[12px] text-[var(--ink-secondary)] mt-0.5">
+                    轻盈的创意写作工具，让界面退居文字之后。
+                  </p>
                 </div>
 
-                <div className="border-t border-[var(--border-hairline)] pt-2.5">
-                  <label className="flex items-center justify-between gap-4 cursor-pointer">
+                {/* Version & Updates Card */}
+                <div className="rounded-xl p-4 bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] flex flex-col gap-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[14px] font-semibold text-[var(--ink-primary)]">
+                          {APP_NAME}
+                        </span>
+                        <span className="ln-badge tabular-nums font-mono">
+                          v{APP_VERSION}
+                        </span>
+                        {updaterEnv?.isPortable && (
+                          <span className="ln-badge">便携版</span>
+                        )}
+                      </div>
+                      <p className="text-[11.5px] text-[var(--ink-secondary)] mt-0.5">
+                        当前应用版本与更新设置
+                      </p>
+                    </div>
+                    <Button
+                      variant="default"
+                      size="sm"
+                      icon={<RefreshCw className="w-3.5 h-3.5 text-[var(--accent)]" />}
+                      onClick={() => {
+                        setOpen(false);
+                        onCheckUpdates();
+                      }}
+                    >
+                      检查更新
+                    </Button>
+                  </div>
+
+                  <div className="border-t border-[var(--border-hairline)] pt-2.5 flex items-center justify-between gap-4">
                     <div>
                       <div className="text-[12.5px] text-[var(--ink-primary)]">
                         启动时自动检查更新
@@ -735,72 +765,110 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                         发现新版本时启动弹出提示，关闭后仍可随时手动检查
                       </div>
                     </div>
-                    <input
-                      type="checkbox"
+                    <Switch
                       checked={preferences.autoCheckUpdate}
-                      onChange={(e) => updatePref('autoCheckUpdate', e.target.checked)}
-                      className="w-4 h-4 accent-[var(--accent)] shrink-0"
+                      onChange={(checked) => updatePref('autoCheckUpdate', checked)}
+                      ariaLabel="启动时自动检查更新"
                     />
-                  </label>
+                  </div>
                 </div>
-              </div>
-            </section>
-          )}
-        </div>
-      </div>
-    </dialog>
 
-    {/* Plugin Disable Data Cleanup Confirmation Dialog */}
-    <dialog
-      ref={disableDialogRef}
-      {...({ closedby: 'any' } as Record<string, string>)}
-      aria-labelledby="disable-plugin-dialog-title"
-      onClose={() => setPendingDisable(null)}
-      onClick={(e) => {
-        if (e.target === disableDialogRef.current) setPendingDisable(null);
-      }}
-      className="ln-dialog !max-w-[min(430px,92vw)]"
-    >
-      {pendingDisable && (
-        <div className="p-5 space-y-4">
-          <div className="space-y-1.5">
-            <h2
-              id="disable-plugin-dialog-title"
-              className="text-[15px] font-semibold text-[var(--ink-primary)]"
-            >
-              关闭「{pendingDisable.plugin.name}」
-            </h2>
-            <p className="text-[12.5px] text-[var(--ink-secondary)] leading-relaxed">
-              该插件在本地保存了数据（{pendingDisable.info.summary}）。关闭插件默认保留这些数据，下次启用后可直接继续使用。
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={() => setPendingDisable(null)}
-              className="px-3 py-1.5 rounded-md text-[12px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] hover:bg-[var(--bg-subtle)] text-[var(--ink-secondary)]"
-            >
-              取消
-            </button>
-            <button
-              type="button"
-              onClick={() => handleConfirmDisable(true)}
-              className="px-3 py-1.5 rounded-md text-[12px] border border-[var(--danger)]/45 bg-[var(--bg-elevated)] hover:bg-[var(--bg-subtle)] text-[var(--danger)]"
-            >
-              清理数据并关闭
-            </button>
-            <button
-              type="button"
-              autoFocus
-              onClick={() => handleConfirmDisable(false)}
-              className="px-3.5 py-1.5 rounded-md text-[12px] font-medium bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white"
-            >
-              保留数据并关闭
-            </button>
+                {/* Author & Open-Source License Card */}
+                <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] overflow-hidden divide-y divide-[var(--border-hairline)] text-[12.5px]">
+                  <div className="flex items-center justify-between gap-4 px-4 py-3">
+                    <span className="text-[var(--ink-secondary)]">作者</span>
+                    <button
+                      type="button"
+                      onClick={() => openUrl(APP_AUTHOR_URL)}
+                      className="inline-flex items-center gap-1 text-[var(--ink-primary)] hover:text-[var(--accent)] font-medium transition-colors cursor-pointer"
+                    >
+                      <span>{APP_AUTHOR}</span>
+                      <ExternalLink className="w-3 h-3 opacity-65" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4 px-4 py-3">
+                    <span className="text-[var(--ink-secondary)]">代码仓库</span>
+                    <button
+                      type="button"
+                      onClick={() => openUrl(GITHUB_REPO_URL)}
+                      className="inline-flex items-center gap-1 text-[var(--ink-primary)] hover:text-[var(--accent)] font-mono text-[12px] transition-colors cursor-pointer"
+                    >
+                      <span>github.com/Cliccker/Linery</span>
+                      <ExternalLink className="w-3 h-3 opacity-65" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4 px-4 py-3">
+                    <div>
+                      <div className="text-[var(--ink-secondary)]">开源协议</div>
+                      <div className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+                        Copyright (c) 2026 Linery Contributors
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => openUrl(APP_LICENSE_URL)}
+                      className="inline-flex items-center gap-1 text-[var(--ink-primary)] hover:text-[var(--accent)] font-medium transition-colors cursor-pointer shrink-0"
+                    >
+                      <span>{APP_LICENSE}</span>
+                      <ExternalLink className="w-3 h-3 opacity-65" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              </section>
+            )}
           </div>
         </div>
-      )}
-    </dialog>
+      </dialog>
+
+      {/* Plugin Disable Data Cleanup Confirmation Dialog */}
+      <dialog
+        ref={disableDialogRef}
+        {...({ closedby: 'any' } as Record<string, string>)}
+        aria-labelledby="disable-plugin-dialog-title"
+        onClose={() => setPendingDisable(null)}
+        onClick={(e) => {
+          if (e.target === disableDialogRef.current) setPendingDisable(null);
+        }}
+        className="ln-dialog !max-w-[min(430px,92vw)]"
+      >
+        {pendingDisable && (
+          <div className="p-5 space-y-4">
+            <div className="space-y-1.5">
+              <h2
+                id="disable-plugin-dialog-title"
+                className="text-[15px] font-semibold text-[var(--ink-primary)]"
+              >
+                关闭「{pendingDisable.plugin.name}」
+              </h2>
+              <p className="text-[12.5px] text-[var(--ink-secondary)] leading-relaxed">
+                该插件在本地保存了数据（{pendingDisable.info.summary}）。关闭插件默认保留这些数据，下次启用后可直接继续使用。
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+              <Button variant="ghost" size="sm" onClick={() => setPendingDisable(null)}>
+                取消
+              </Button>
+              <Button
+                variant="danger-outline"
+                size="sm"
+                onClick={() => handleConfirmDisable(true)}
+              >
+                清理数据并关闭
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                autoFocus
+                onClick={() => handleConfirmDisable(false)}
+              >
+                保留数据并关闭
+              </Button>
+            </div>
+          </div>
+        )}
+      </dialog>
     </>
   );
 }
