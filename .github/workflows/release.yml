@@ -128,3 +128,42 @@ jobs:
           $manifest | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 -Path "portable-latest.json"
 
           gh release upload "$tag" "$zipName" "portable-latest.json" --clobber
+
+  sync-to-oss:
+    needs: publish-tauri
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install ali-oss uploader
+        run: |
+          mkdir -p /tmp/oss-cli
+          npm --prefix /tmp/oss-cli install --no-audit --no-fund ali-oss
+
+      - name: Download GitHub Release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p release-assets
+          gh release download "${{ github.ref_name }}" --dir release-assets --clobber
+          ls -lh release-assets
+
+      - name: Sync release assets and manifests to Aliyun OSS
+        env:
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+          OSS_BUCKET: ${{ secrets.OSS_BUCKET }}
+          OSS_ENDPOINT: ${{ secrets.OSS_ENDPOINT }}
+          OSS_BASE_URL: https://linery.oss-cn-beijing.aliyuncs.com
+          RELEASE_TAG: ${{ github.ref_name }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          ASSETS_DIR: release-assets
+        run: node scripts/sync-release-to-oss.mjs

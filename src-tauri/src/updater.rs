@@ -15,8 +15,11 @@ use tokio::sync::{Mutex as AsyncMutex, Notify};
 use crate::error::{AppError, AppResult};
 
 pub const GITHUB_RELEASES_URL: &str = "https://github.com/Cliccker/Linery/releases";
+pub const OSS_PORTABLE_MANIFEST_URL: &str =
+    "https://linery.oss-cn-beijing.aliyuncs.com/portable-latest.json";
 pub const PORTABLE_MANIFEST_URL: &str =
     "https://github.com/Cliccker/Linery/releases/latest/download/portable-latest.json";
+pub const PORTABLE_MANIFEST_URLS: &[&str] = &[OSS_PORTABLE_MANIFEST_URL, PORTABLE_MANIFEST_URL];
 pub const GITHUB_LATEST_RELEASE_API: &str =
     "https://api.github.com/repos/Cliccker/Linery/releases/latest";
 
@@ -296,69 +299,113 @@ fn parse_github_release_to_portable(
     })
 }
 
+#[cfg(test)]
 pub async fn fetch_portable_asset(
     manifest_url: &str,
     fallback_api_url: Option<&str>,
 ) -> AppResult<PortableUpdateAsset> {
-    let client = build_http_client(20)?;
+    fetch_portable_asset_from_candidates(&[manifest_url], fallback_api_url).await
+}
 
-    match client.get(manifest_url).send().await {
-        Ok(resp) if resp.status().is_success() => {
-            let manifest: PortableManifest = resp.json().await.map_err(|_| {
-                AppError::Updater("更新清单格式无效，请稍后重试或前往下载页查看。".to_string())
-            })?;
-            let version = manifest
-                .version
-                .trim()
-                .trim_start_matches(['v', 'V'])
-                .to_string();
-            let release_url = manifest
-                .release_url
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| format!("{}/tag/v{}", GITHUB_RELEASES_URL, version));
-            return Ok(PortableUpdateAsset {
-                version,
-                published_at: manifest
-                    .pub_date
-                    .as_deref()
-                    .and_then(normalize_date_display),
-                notes: manifest.notes.filter(|n| !n.trim().is_empty()),
-                url: manifest.url,
-                sha256: manifest
-                    .sha256
-                    .map(|s| s.trim().to_ascii_lowercase())
-                    .filter(|s| !s.is_empty()),
-                size: manifest.size,
-                release_url,
-            });
-        }
-        Ok(resp) if resp.status().as_u16() == 404 => {
-            tracing::info!("portable-latest.json not found (404), falling back to GitHub Releases API");
-        }
-        Ok(resp) => {
-            let status = resp.status();
-            if fallback_api_url.is_none() {
-                return Err(AppError::Updater(format!(
+pub async fn fetch_portable_asset_from_candidates(
+    manifest_urls: &[&str],
+    fallback_api_url: Option<&str>,
+) -> AppResult<PortableUpdateAsset> {
+    let client = build_http_client(20)?;
+    let mut last_error: Option<AppError> = None;
+
+    for (idx, manifest_url) in manifest_urls.iter().enumerate() {
+        let has_more_candidates = idx + 1 < manifest_urls.len() || fallback_api_url.is_some();
+
+        match client.get(*manifest_url).send().await {
+            Ok(resp) if resp.status().is_success() => {
+                match resp.json::<PortableManifest>().await {
+                    Ok(manifest) => {
+                        let version = manifest
+                            .version
+                            .trim()
+                            .trim_start_matches(['v', 'V'])
+                            .to_string();
+                        let release_url = manifest
+                            .release_url
+                            .filter(|s| !s.trim().is_empty())
+                            .unwrap_or_else(|| format!("{}/tag/v{}", GITHUB_RELEASES_URL, version));
+                        return Ok(PortableUpdateAsset {
+                            version,
+                            published_at: manifest
+                                .pub_date
+                                .as_deref()
+                                .and_then(normalize_date_display),
+                            notes: manifest.notes.filter(|n| !n.trim().is_empty()),
+                            url: manifest.url,
+                            sha256: manifest
+                                .sha256
+                                .map(|s| s.trim().to_ascii_lowercase())
+                                .filter(|s| !s.is_empty()),
+                            size: manifest.size,
+                            release_url,
+                        });
+                    }
+                    Err(_) => {
+                        let err = AppError::Updater(
+                            "更新清单格式无效，请稍后重试或前往下载页查看。".to_string(),
+                        );
+                        if !has_more_candidates {
+                            return Err(err);
+                        }
+                        tracing::warn!(
+                            "portable manifest {} returned invalid JSON, trying next candidate",
+                            manifest_url
+                        );
+                        last_error = Some(err);
+                    }
+                }
+            }
+            Ok(resp) if resp.status().as_u16() == 404 => {
+                tracing::info!(
+                    "portable-latest.json not found at {} (404), trying fallback",
+                    manifest_url
+                );
+            }
+            Ok(resp) => {
+                let status = resp.status();
+                let err = AppError::Updater(format!(
                     "更新服务器暂时不可用（状态码 {}），请稍后重试或前往下载页手动获取。",
                     status.as_u16()
-                )));
+                ));
+                if !has_more_candidates {
+                    return Err(err);
+                }
+                tracing::warn!(
+                    "portable manifest request {} returned {}, trying fallback",
+                    manifest_url,
+                    status
+                );
+                last_error = Some(err);
             }
-            tracing::warn!(
-                "portable manifest request returned {}, trying fallback API",
-                status
-            );
-        }
-        Err(err) => {
-            if fallback_api_url.is_none() {
-                return Err(map_reqwest_error(&err));
+            Err(err) => {
+                let mapped = map_reqwest_error(&err);
+                if !has_more_candidates {
+                    return Err(mapped);
+                }
+                tracing::warn!(
+                    "portable manifest request {} failed: {}, trying fallback",
+                    manifest_url,
+                    err
+                );
+                last_error = Some(mapped);
             }
-            tracing::warn!("portable manifest request failed: {}, trying fallback API", err);
         }
     }
 
-    let api_url = fallback_api_url.ok_or_else(|| {
-        AppError::Updater("暂未找到更新清单，请前往下载页查看最新版本。".to_string())
-    })?;
+    let api_url = match fallback_api_url {
+        Some(url) => url,
+        None => {
+            return Err(last_error.unwrap_or_else(|| {
+                AppError::Updater("暂未找到更新清单，请前往下载页查看最新版本。".to_string())
+            }));
+        }
+    };
     let resp = client
         .get(api_url)
         .header("Accept", "application/vnd.github+json")
@@ -387,12 +434,21 @@ pub async fn fetch_portable_asset(
     parse_github_release_to_portable(release)
 }
 
+#[cfg(test)]
 pub async fn check_portable_update_from_urls(
     current_version: &str,
     manifest_url: &str,
     fallback_api_url: Option<&str>,
 ) -> AppResult<(UpdateCheckResult, Option<PortableUpdateAsset>)> {
-    let asset = fetch_portable_asset(manifest_url, fallback_api_url).await?;
+    check_portable_update_from_candidates(current_version, &[manifest_url], fallback_api_url).await
+}
+
+pub async fn check_portable_update_from_candidates(
+    current_version: &str,
+    manifest_urls: &[&str],
+    fallback_api_url: Option<&str>,
+) -> AppResult<(UpdateCheckResult, Option<PortableUpdateAsset>)> {
+    let asset = fetch_portable_asset_from_candidates(manifest_urls, fallback_api_url).await?;
     let available = is_newer_version(current_version, &asset.version);
     let result = UpdateCheckResult {
         available,
@@ -416,9 +472,9 @@ pub async fn check_for_update(
     let current_version = app.package_info().version.to_string();
 
     if is_portable && cfg!(target_os = "windows") {
-        let (result, maybe_asset) = check_portable_update_from_urls(
+        let (result, maybe_asset) = check_portable_update_from_candidates(
             &current_version,
-            PORTABLE_MANIFEST_URL,
+            PORTABLE_MANIFEST_URLS,
             Some(GITHUB_LATEST_RELEASE_API),
         )
         .await?;
@@ -1140,6 +1196,20 @@ mod tests {
         assert!(res_fallback.available);
         assert_eq!(res_fallback.latest_version, "0.6.0");
         assert_eq!(asset_fb.unwrap().url, "http://example/portable.zip");
+
+        // Primary OSS manifest missing (404) should fall back to secondary manifest before API
+        let missing = format!("{}/oss-missing.json", base);
+        let secondary = format!("{}/portable-latest.json", base);
+        let (res_secondary, asset_secondary) = check_portable_update_from_candidates(
+            "0.4.0",
+            &[missing.as_str(), secondary.as_str()],
+            Some(&format!("{}/api-latest", base)),
+        )
+        .await
+        .unwrap();
+        assert!(res_secondary.available);
+        assert_eq!(res_secondary.latest_version, "0.5.0");
+        assert_eq!(asset_secondary.unwrap().url, "http://127.0.0.1/portable.zip");
     }
 
     #[tokio::test]
