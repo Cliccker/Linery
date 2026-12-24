@@ -27,7 +27,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
       nodes.push(
         <code
           key={key}
-          className="px-1 py-0.5 rounded bg-[var(--bg-hover)] border border-[var(--border-hairline)] font-mono text-[11.5px] text-[var(--ink-primary)]"
+          className="px-1.5 py-[1px] mx-[1px] rounded bg-[var(--bg-subtle)] border border-[var(--border-hairline)] font-mono text-[11.5px] text-[var(--ink-primary)]"
         >
           {token.slice(1, -1)}
         </code>
@@ -62,7 +62,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
             e.preventDefault();
             openUrl(href).catch(() => {});
           }}
-          className="text-[var(--accent)] underline underline-offset-2 hover:opacity-80 cursor-pointer"
+          className="text-[var(--accent)] underline decoration-[var(--accent)]/40 underline-offset-2 hover:decoration-[var(--accent)] transition-colors cursor-pointer"
         >
           {label}
         </a>
@@ -108,7 +108,7 @@ export function ReleaseNotesMarkdown({ markdown }: ReleaseNotesMarkdownProps) {
       blocks.push(
         <pre
           key={`b-${blockKey++}`}
-          className="rounded-md bg-[var(--bg-hover)] border border-[var(--border-hairline)] px-2.5 py-2 overflow-x-auto font-mono text-[11.5px] text-[var(--ink-primary)] leading-relaxed"
+          className="rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-hairline)] px-3 py-2 overflow-x-auto font-mono text-[11.5px] text-[var(--ink-primary)] leading-relaxed"
         >
           <code>{codeLines.join('\n')}</code>
         </pre>
@@ -121,7 +121,7 @@ export function ReleaseNotesMarkdown({ markdown }: ReleaseNotesMarkdownProps) {
       blocks.push(
         <hr
           key={`b-${blockKey++}`}
-          className="border-0 border-t border-[var(--border-hairline)] my-1"
+          className="border-0 border-t border-[var(--border-hairline)] my-1.5"
         />
       );
       i += 1;
@@ -134,13 +134,18 @@ export function ReleaseNotesMarkdown({ markdown }: ReleaseNotesMarkdownProps) {
       const level = headingMatch[1].length;
       const content = headingMatch[2];
       const key = `b-${blockKey++}`;
-      const sizeClass =
-        level <= 2
-          ? 'text-[13.5px] font-semibold text-[var(--ink-primary)] mt-1 first:mt-0'
-          : 'text-[12.5px] font-semibold text-[var(--ink-primary)] mt-1 first:mt-0';
       blocks.push(
-        <div key={key} className={sizeClass}>
-          {renderInline(content, key)}
+        <div
+          key={key}
+          className={`flex items-center gap-2 font-semibold text-[var(--ink-primary)] mt-2 first:mt-0 ${
+            level <= 2 ? 'text-[13.5px]' : 'text-[12.5px]'
+          }`}
+        >
+          <span
+            className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]/80 shrink-0"
+            aria-hidden="true"
+          />
+          <span>{renderInline(content, key)}</span>
         </div>
       );
       i += 1;
@@ -158,7 +163,7 @@ export function ReleaseNotesMarkdown({ markdown }: ReleaseNotesMarkdownProps) {
       blocks.push(
         <blockquote
           key={key}
-          className="border-l-2 border-[var(--accent)]/45 pl-2.5 text-[var(--ink-muted)] leading-relaxed"
+          className="border-l-2 border-[var(--accent)]/45 pl-3 py-0.5 text-[12px] text-[var(--ink-muted)] leading-relaxed"
         >
           {renderInline(quoteLines.join(' '), key)}
         </blockquote>
@@ -175,9 +180,12 @@ export function ReleaseNotesMarkdown({ markdown }: ReleaseNotesMarkdownProps) {
       }
       const key = `b-${blockKey++}`;
       blocks.push(
-        <ul key={key} className="list-disc pl-4 space-y-1.5 leading-relaxed">
+        <ul key={key} className="space-y-1.5 pl-3.5 leading-[1.68]">
           {items.map((item, idx) => (
-            <li key={`${key}-${idx}`} className="marker:text-[var(--ink-muted)]">
+            <li
+              key={`${key}-${idx}`}
+              className="relative pl-2.5 before:content-[''] before:absolute before:left-0 before:top-[0.68em] before:w-1 before:h-1 before:rounded-full before:bg-[var(--ink-muted)]/70"
+            >
               {renderInline(item, `${key}-${idx}`)}
             </li>
           ))}
@@ -195,9 +203,9 @@ export function ReleaseNotesMarkdown({ markdown }: ReleaseNotesMarkdownProps) {
       }
       const key = `b-${blockKey++}`;
       blocks.push(
-        <ol key={key} className="list-decimal pl-4 space-y-1.5 leading-relaxed">
+        <ol key={key} className="list-decimal pl-5 space-y-1.5 leading-[1.68]">
           {items.map((item, idx) => (
-            <li key={`${key}-${idx}`} className="marker:text-[var(--ink-muted)]">
+            <li key={`${key}-${idx}`} className="marker:text-[var(--ink-muted)] marker:text-[11.5px]">
               {renderInline(item, `${key}-${idx}`)}
             </li>
           ))}
@@ -220,11 +228,11 @@ export function ReleaseNotesMarkdown({ markdown }: ReleaseNotesMarkdownProps) {
     }
     const key = `b-${blockKey++}`;
     blocks.push(
-      <p key={key} className="leading-relaxed">
+      <p key={key} className="leading-[1.68] text-[var(--ink-muted)] text-[12px]">
         {renderInline(paraLines.join(' '), key)}
       </p>
     );
   }
 
-  return <div className="flex flex-col gap-2">{blocks}</div>;
+  return <div className="flex flex-col gap-2.5">{blocks}</div>;
 }
