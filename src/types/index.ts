@@ -245,10 +245,38 @@ export interface UpdaterEnvInfo {
   canAutoUpdate: boolean;
 }
 
+export interface RecoverySnapshot {
+  version: number;
+  filePath: string | null;
+  fileName: string;
+  content: string;
+  baseModifiedMs: number | null;
+  isDirty: boolean;
+  savedAtMs: number;
+}
+
+export type RecoveryNotice =
+  | {
+      kind: 'draft';
+      savedAtMs: number;
+    }
+  | {
+      kind: 'file';
+      filePath: string;
+      diskChangedExternally: boolean;
+      savedAtMs: number;
+    }
+  | {
+      kind: 'missing-file';
+      originalPath: string;
+      savedAtMs: number;
+    };
+
 export interface BootstrapPayload {
   settings: Record<string, string>;
   updaterEnv: UpdaterEnvInfo;
   dbRecovered: boolean;
+  recoverySnapshot: RecoverySnapshot | null;
 }
 
 export interface UpdateCheckResult {

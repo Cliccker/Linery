@@ -16,6 +16,14 @@ import {
   type UnsavedDraftChoice,
 } from './lib/documentGuard';
 import { APP_NAME } from './lib/appInfo';
+import { WELCOME_MARKDOWN } from './lib/markdown';
+import {
+  buildRecoverySnapshot,
+  DEFAULT_DRAFT_NAME,
+  LAST_OPENED_FILE_SETTING_KEY,
+  resolveStartupSession,
+  SESSION_INITIALIZED_SETTING_KEY,
+} from './lib/sessionRecovery';
 import { Topbar } from './components/Topbar';
 import { LeftSidebar } from './components/Sidebar/LeftSidebar';
 import { EditorContainer, type EditorHandle } from './components/Editor/EditorContainer';
@@ -52,6 +60,8 @@ export default function App() {
   const typographyDraft = useAppStore((s) => s.typographyDraft);
   const enabledPlugins = useAppStore((s) => s.enabledPlugins);
   const externalConflict = useAppStore((s) => s.externalConflict);
+  const sessionHydrated = useAppStore((s) => s.sessionHydrated);
+  const recoveryNotice = useAppStore((s) => s.recoveryNotice);
   const exportModalOpen = useAppStore((s) => s.exportModalOpen);
   const settingsModalOpen = useAppStore((s) => s.settingsModalOpen);
   const updateModalOpen = useAppStore((s) => s.updateModalOpen);
@@ -65,6 +75,8 @@ export default function App() {
   const setSaving = useAppStore((s) => s.setSaving);
   const setLastKnownModifiedMs = useAppStore((s) => s.setLastKnownModifiedMs);
   const setExternalConflict = useAppStore((s) => s.setExternalConflict);
+  const setSessionHydrated = useAppStore((s) => s.setSessionHydrated);
+  const setRecoveryNotice = useAppStore((s) => s.setRecoveryNotice);
   const setMode = useAppStore((s) => s.setMode);
   const setPreferences = useAppStore((s) => s.setPreferences);
   const hydratePlugins = useAppStore((s) => s.hydratePlugins);
@@ -89,6 +101,19 @@ export default function App() {
   const editorRef = useRef<EditorHandle | null>(null);
   const [unsavedDraftFileName, setUnsavedDraftFileName] = useState<string | null>(null);
   const unsavedDraftResolverRef = useRef<((choice: UnsavedDraftChoice) => void) | null>(null);
+  const lastCheckpointAtRef = useRef(0);
+  const hasRecoverySnapshotRef = useRef(false);
+  const allowWindowCloseRef = useRef(false);
+  const isHandlingWindowCloseRef = useRef(false);
+
+  const persistLastOpenedFile = useCallback((filePath: string | null) => {
+    api.setSetting(LAST_OPENED_FILE_SETTING_KEY, filePath ?? '').catch(() => {});
+  }, []);
+
+  const clearRecoverySnapshotNow = useCallback(() => {
+    hasRecoverySnapshotRef.current = false;
+    api.clearRecoverySnapshot().catch(() => {});
+  }, []);
 
   const promptUnsavedDraft = useCallback((fileName: string): Promise<UnsavedDraftChoice> => {
     if (unsavedDraftResolverRef.current) {
@@ -186,7 +211,11 @@ export default function App() {
           savedRevision,
           savedContent,
         });
+        persistLastOpenedFile(res.path);
         const latestState = useAppStore.getState();
+        if (!latestState.isDirty) {
+          clearRecoverySnapshotNow();
+        }
         if (
           latestState.workspace &&
           isSameOrChildPath(res.path, latestState.workspace.rootPath)
@@ -221,7 +250,15 @@ export default function App() {
         return false;
       }
     },
-    [markSaved, refreshWorkspace, setExternalConflict, setSaving, showToast]
+    [
+      clearRecoverySnapshotNow,
+      markSaved,
+      persistLastOpenedFile,
+      refreshWorkspace,
+      setExternalConflict,
+      setSaving,
+      showToast,
+    ]
   );
 
   const canLeaveCurrentDocument = useCallback(
@@ -312,11 +349,19 @@ export default function App() {
       try {
         const doc = await api.readDocument(path);
         loadDocument(doc.path, doc.name, doc.content, doc.modifiedMs);
+        persistLastOpenedFile(doc.path);
+        clearRecoverySnapshotNow();
       } catch (err) {
         showToast(`打开文档失败：${extractErrorMessage(err)}`, 'error');
       }
     },
-    [canLeaveCurrentDocument, loadDocument, showToast]
+    [
+      canLeaveCurrentDocument,
+      clearRecoverySnapshotNow,
+      loadDocument,
+      persistLastOpenedFile,
+      showToast,
+    ]
   );
 
   const handleOpenSingleFile = useCallback(async () => {
@@ -333,9 +378,11 @@ export default function App() {
     if (!(await canLeaveCurrentDocument())) {
       return;
     }
-    loadDocument(null, '未命名草稿.md', '# \n\n');
+    loadDocument(null, DEFAULT_DRAFT_NAME, '# \n\n');
+    persistLastOpenedFile(null);
+    clearRecoverySnapshotNow();
     setTimeout(() => editorRef.current?.focus(), 60);
-  }, [canLeaveCurrentDocument, loadDocument]);
+  }, [canLeaveCurrentDocument, clearRecoverySnapshotNow, loadDocument, persistLastOpenedFile]);
 
   const handleCreateDocumentWithContent = useCallback(
     async (title: string, content: string) => {
@@ -345,9 +392,11 @@ export default function App() {
       const cleanName = title.trim().replace(/[\\/:*?"<>|]/g, '_') || '转写文稿';
       const fileName = cleanName.endsWith('.md') ? cleanName : `${cleanName}.md`;
       loadDocument(null, fileName, content);
+      persistLastOpenedFile(null);
+      clearRecoverySnapshotNow();
       setTimeout(() => editorRef.current?.focus(), 60);
     },
-    [canLeaveCurrentDocument, loadDocument]
+    [canLeaveCurrentDocument, clearRecoverySnapshotNow, loadDocument, persistLastOpenedFile]
   );
 
   const handleCreateFile = useCallback(
@@ -358,12 +407,22 @@ export default function App() {
       try {
         const doc = await api.createFile(parentDir, name);
         loadDocument(doc.path, doc.name, doc.content, doc.modifiedMs);
+        persistLastOpenedFile(doc.path);
+        clearRecoverySnapshotNow();
         if (workspace) await refreshWorkspace(workspace.rootPath);
       } catch (err) {
         showToast(extractErrorMessage(err), 'error');
       }
     },
-    [canLeaveCurrentDocument, loadDocument, refreshWorkspace, showToast, workspace]
+    [
+      canLeaveCurrentDocument,
+      clearRecoverySnapshotNow,
+      loadDocument,
+      persistLastOpenedFile,
+      refreshWorkspace,
+      showToast,
+      workspace,
+    ]
   );
 
   const handleCreateFolder = useCallback(
@@ -387,6 +446,7 @@ export default function App() {
         const rebased = computeRenameRebase(latestState, oldPath, newPath, newName);
         if (rebased) {
           rebaseDocumentPath(rebased.path, rebased.name);
+          persistLastOpenedFile(rebased.path);
         }
         if (workspace) await refreshWorkspace(workspace.rootPath);
       } catch (err) {
@@ -395,7 +455,7 @@ export default function App() {
         suppressExternalCheckRef.current = Math.max(0, suppressExternalCheckRef.current - 1);
       }
     },
-    [rebaseDocumentPath, refreshWorkspace, showToast, workspace]
+    [persistLastOpenedFile, rebaseDocumentPath, refreshWorkspace, showToast, workspace]
   );
 
   const handleDeleteEntry = useCallback(
@@ -412,7 +472,9 @@ export default function App() {
         const latestPath = useAppStore.getState().currentFilePath;
         await api.deleteEntry(path);
         if (latestPath && isSameOrChildPath(latestPath, path)) {
-          loadDocument(null, '未命名草稿.md', '');
+          loadDocument(null, DEFAULT_DRAFT_NAME, '');
+          persistLastOpenedFile(null);
+          clearRecoverySnapshotNow();
         }
         if (workspace) await refreshWorkspace(workspace.rootPath);
         showToast(`已删除 ${name}`, 'info');
@@ -422,10 +484,17 @@ export default function App() {
         suppressExternalCheckRef.current = Math.max(0, suppressExternalCheckRef.current - 1);
       }
     },
-    [loadDocument, refreshWorkspace, showToast, workspace]
+    [
+      clearRecoverySnapshotNow,
+      loadDocument,
+      persistLastOpenedFile,
+      refreshWorkspace,
+      showToast,
+      workspace,
+    ]
   );
 
-  // Reveal window once the first frame paints (paired with visible: false in tauri.conf.json)
+  // Reveal window once initial session is hydrated and first frame paints (paired with visible: false in tauri.conf.json)
   useEffect(() => {
     let shown = false;
     const revealWindow = () => {
@@ -437,24 +506,29 @@ export default function App() {
         // Ignore when running outside Tauri webview (e.g. browser preview)
       }
     };
-    const rafId = window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(revealWindow);
-    });
+    let raf1 = 0;
+    let raf2 = 0;
+    if (sessionHydrated) {
+      raf1 = window.requestAnimationFrame(() => {
+        raf2 = window.requestAnimationFrame(revealWindow);
+      });
+    }
     const fallbackTimer = window.setTimeout(revealWindow, 800);
     return () => {
-      window.cancelAnimationFrame(rafId);
+      if (raf1) window.cancelAnimationFrame(raf1);
+      if (raf2) window.cancelAnimationFrame(raf2);
       window.clearTimeout(fallbackTimer);
     };
-  }, []);
+  }, [sessionHydrated]);
 
-  // Hydrate unified settings, updater env, plugin enabled states, and last workspace via single bootstrap IPC
+  // Hydrate unified settings, updater env, plugin enabled states, last workspace, and last/recovered document via single bootstrap IPC
   useEffect(() => {
     let startupUpdateTimer: number | null = null;
     let disposed = false;
 
     api
       .bootstrap()
-      .then(async ({ settings, updaterEnv, dbRecovered }) => {
+      .then(async ({ settings, updaterEnv, dbRecovered, recoverySnapshot }) => {
         if (disposed) return;
         setUpdaterEnv(updaterEnv);
         if (dbRecovered) {
@@ -462,6 +536,43 @@ export default function App() {
         }
         if (settings.last_workspace) {
           openWorkspace(settings.last_workspace);
+        }
+
+        // Restore last edited document or crash-recovery snapshot
+        const resolution = await resolveStartupSession({
+          settings,
+          recoverySnapshot,
+          readDocument: (p) => api.readDocument(p),
+          welcomeMarkdown: WELCOME_MARKDOWN,
+        });
+        if (disposed) return;
+
+        hasRecoverySnapshotRef.current = Boolean(
+          resolution.recoveryNotice || (resolution.isDirty && recoverySnapshot?.isDirty)
+        );
+        loadDocument(
+          resolution.path,
+          resolution.name,
+          resolution.content,
+          resolution.modifiedMs,
+          {
+            markDirty: resolution.isDirty,
+            recoveryNotice: resolution.recoveryNotice,
+          }
+        );
+        setSessionHydrated(true);
+
+        if (resolution.clearRecoverySnapshot) {
+          clearRecoverySnapshotNow();
+        }
+        if (resolution.clearLastOpenedFile) {
+          persistLastOpenedFile(null);
+        }
+        if (resolution.markSessionInitialized) {
+          api.setSetting(SESSION_INITIALIZED_SETTING_KEY, 'true').catch(() => {});
+        }
+        if (resolution.toastMessage) {
+          showToast(resolution.toastMessage, 'info');
         }
 
         // Hydrate unified app preferences
@@ -544,7 +655,12 @@ export default function App() {
           }, 1800);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!disposed) {
+          loadDocument(null, DEFAULT_DRAFT_NAME, WELCOME_MARKDOWN);
+          setSessionHydrated(true);
+        }
+      });
 
     return () => {
       disposed = true;
@@ -579,9 +695,17 @@ export default function App() {
     };
   }, [checkExternalChange, refreshWorkspace]);
 
-  // Debounced auto-save for opened local files (respects Settings & pauses during external conflicts)
+  // Debounced auto-save for opened local files (respects Settings & pauses during external conflicts or unacknowledged file recovery)
   useEffect(() => {
-    if (!preferences.autoSaveEnabled || !isDirty || !currentFilePath || externalConflict) return;
+    if (
+      !preferences.autoSaveEnabled ||
+      !isDirty ||
+      !currentFilePath ||
+      externalConflict ||
+      recoveryNotice?.kind === 'file'
+    ) {
+      return;
+    }
     const timer = window.setTimeout(() => {
       handleSave();
     }, preferences.autoSaveDelayMs);
@@ -593,8 +717,89 @@ export default function App() {
     markdown,
     currentFilePath,
     externalConflict,
+    recoveryNotice,
     handleSave,
   ]);
+
+  // Continuous crash/power-loss recovery checkpoint (400ms debounce + 3s max-wait flush for any dirty state)
+  useEffect(() => {
+    if (!sessionHydrated) return;
+
+    if (!isDirty) {
+      if (hasRecoverySnapshotRef.current) {
+        clearRecoverySnapshotNow();
+      }
+      return;
+    }
+
+    const flushSnapshot = () => {
+      const latest = useAppStore.getState();
+      if (!latest.isDirty) return;
+      lastCheckpointAtRef.current = Date.now();
+      hasRecoverySnapshotRef.current = true;
+      api.saveRecoverySnapshot(buildRecoverySnapshot(latest)).catch(() => {});
+    };
+
+    const elapsed = Date.now() - lastCheckpointAtRef.current;
+    if (elapsed >= 3000) {
+      flushSnapshot();
+      return;
+    }
+
+    const timer = window.setTimeout(flushSnapshot, 400);
+    return () => window.clearTimeout(timer);
+  }, [sessionHydrated, isDirty, markdown, currentFilePath, currentFileName, clearRecoverySnapshotNow]);
+
+  // Graceful window close protection (flush local edits or prompt for unsaved untitled draft)
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    try {
+      getCurrentWindow()
+        .onCloseRequested(async (event) => {
+          if (allowWindowCloseRef.current) return;
+          const state = useAppStore.getState();
+          if (!state.isDirty && !state.externalConflict) {
+            if (hasRecoverySnapshotRef.current) {
+              clearRecoverySnapshotNow();
+            }
+            return;
+          }
+
+          event.preventDefault();
+          if (isHandlingWindowCloseRef.current) return;
+          isHandlingWindowCloseRef.current = true;
+
+          try {
+            if (state.isDirty) {
+              hasRecoverySnapshotRef.current = true;
+              await api
+                .saveRecoverySnapshot(buildRecoverySnapshot(state))
+                .catch(() => {});
+            }
+
+            const canClose = await canLeaveCurrentDocument();
+            if (canClose) {
+              await api.clearRecoverySnapshot().catch(() => {});
+              hasRecoverySnapshotRef.current = false;
+              allowWindowCloseRef.current = true;
+              await getCurrentWindow().close();
+            }
+          } finally {
+            isHandlingWindowCloseRef.current = false;
+          }
+        })
+        .then((fn) => {
+          unlisten = fn;
+        })
+        .catch(() => {});
+    } catch {
+      // Ignore when running outside Tauri webview
+    }
+
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, [canLeaveCurrentDocument, clearRecoverySnapshotNow]);
 
   // Progressive fallback for <dialog closedby="any">
   useEffect(() => {
@@ -727,6 +932,66 @@ export default function App() {
         onSaveAs={() => handleSave({ saveAs: true })}
         onCheckUpdates={() => handleCheckUpdates('manual')}
       />
+
+      {recoveryNotice && !externalConflict && (
+        <div
+          role="status"
+          className="shrink-0 px-4 py-2 bg-[var(--amber-soft)] border-b border-[var(--amber-border)] flex flex-wrap items-center justify-between gap-2 text-[12.5px]"
+        >
+          <span className="text-[var(--ink-primary)]">
+            {recoveryNotice.kind === 'draft'
+              ? '已恢复上次意外中断前未保存的草稿。'
+              : recoveryNotice.kind === 'missing-file'
+              ? '原文档已移动或删除，已恢复上次意外中断前未保存的内容。'
+              : recoveryNotice.diskChangedExternally
+              ? '已恢复上次意外中断前未保存的修改（磁盘文档同时也有外部更新）。'
+              : '已恢复上次意外中断前未保存的修改。'}
+          </span>
+          <div className="flex items-center gap-1.5">
+            {recoveryNotice.kind === 'file' && (
+              <Button
+                variant="default"
+                size="xs"
+                onClick={async () => {
+                  const targetPath = recoveryNotice.filePath;
+                  try {
+                    const doc = await api.readDocument(targetPath);
+                    loadDocument(doc.path, doc.name, doc.content, doc.modifiedMs);
+                    clearRecoverySnapshotNow();
+                    showToast('已加载磁盘版本', 'info');
+                  } catch (err) {
+                    showToast(extractErrorMessage(err), 'error');
+                  }
+                }}
+              >
+                加载磁盘版本
+              </Button>
+            )}
+            <Button
+              variant="primary"
+              size="xs"
+              onClick={() =>
+                handleSave(
+                  recoveryNotice.kind === 'missing-file' ? { saveAs: true } : undefined
+                )
+              }
+            >
+              {recoveryNotice.kind === 'draft'
+                ? '保存草稿'
+                : recoveryNotice.kind === 'missing-file'
+                ? '另存为文档'
+                : '保存恢复内容'}
+            </Button>
+            <IconButton
+              onClick={() => setRecoveryNotice(null)}
+              aria-label="关闭恢复提示"
+              className="p-0.5"
+            >
+              <X className="w-3.5 h-3.5" />
+            </IconButton>
+          </div>
+        </div>
+      )}
 
       {externalConflict && (
         <div

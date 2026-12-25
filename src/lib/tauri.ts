@@ -16,6 +16,7 @@ import type {
   PandocEnvInfo,
   PandocExportRequest,
   PandocExportResult,
+  RecoverySnapshot,
   SaveResult,
   UpdateCheckResult,
   UpdaterEnvInfo,
@@ -41,6 +42,9 @@ export function isConflictError(err: unknown): boolean {
 
 export const api = {
   bootstrap: () => invoke<BootstrapPayload>('cmd_bootstrap'),
+  saveRecoverySnapshot: (snapshot: RecoverySnapshot) =>
+    invoke<void>('cmd_save_recovery_snapshot', { snapshot }),
+  clearRecoverySnapshot: () => invoke<void>('cmd_clear_recovery_snapshot'),
   openWorkspace: (path: string) =>
     invoke<WorkspaceSnapshot>('cmd_open_workspace', { path }),
   refreshWorkspace: (path: string) =>

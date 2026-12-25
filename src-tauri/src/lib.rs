@@ -2,6 +2,7 @@ mod asr;
 mod error;
 mod flomo;
 mod pandoc;
+mod recovery;
 mod updater;
 mod workspace;
 
@@ -32,6 +33,9 @@ use crate::flomo::sync::{
     update_flomo_memo, FlomoReconcileSummary, FlomoSyncSummary, FlomoUpdateResult,
 };
 use crate::pandoc::{detect_pandoc_env, export_with_pandoc, PandocEnvInfo, PandocExportRequest, PandocExportResult};
+use crate::recovery::{
+    clear_recovery_snapshot, load_recovery_snapshot, save_recovery_snapshot, RecoverySnapshot,
+};
 use crate::updater::{
     check_for_update, get_updater_env, install_pending_update, UpdateCheckResult, UpdaterEnvInfo,
     UpdaterState,
@@ -108,6 +112,7 @@ struct BootstrapPayload {
     settings: BTreeMap<String, String>,
     updater_env: UpdaterEnvInfo,
     db_recovered: bool,
+    recovery_snapshot: Option<RecoverySnapshot>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -129,11 +134,26 @@ async fn cmd_bootstrap(
     };
     let ver = app.package_info().version.to_string();
     let updater_env = get_updater_env(&ver, state.is_portable);
+    let recovery_snapshot = load_recovery_snapshot(&state.app_data);
     Ok(BootstrapPayload {
         settings,
         updater_env,
         db_recovered: state.db_recovered,
+        recovery_snapshot,
     })
+}
+
+#[tauri::command]
+fn cmd_save_recovery_snapshot(
+    state: State<'_, AppState>,
+    snapshot: RecoverySnapshot,
+) -> AppResult<()> {
+    save_recovery_snapshot(&state.app_data, &snapshot)
+}
+
+#[tauri::command]
+fn cmd_clear_recovery_snapshot(state: State<'_, AppState>) -> AppResult<()> {
+    clear_recovery_snapshot(&state.app_data)
 }
 
 #[tauri::command]
@@ -930,6 +950,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             cmd_bootstrap,
+            cmd_save_recovery_snapshot,
+            cmd_clear_recovery_snapshot,
             cmd_open_workspace,
             cmd_refresh_workspace,
             cmd_read_document,

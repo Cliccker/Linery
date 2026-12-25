@@ -7,6 +7,7 @@ import type {
   FlomoStats,
   FlomoTagCount,
   FontPreset,
+  RecoveryNotice,
   SettingsTab,
   ThemePreference,
   UpdateCheckResult,
@@ -14,7 +15,6 @@ import type {
   UpdaterEnvInfo,
   WorkspaceSnapshot,
 } from '../types';
-import { WELCOME_MARKDOWN } from '../lib/markdown';
 import { applyMarkSaved, type SaveSnapshotMeta } from '../lib/documentGuard';
 
 export const DEFAULT_EDITOR_LINE_HEIGHT = 1.82;
@@ -79,6 +79,8 @@ interface AppStore {
   lastSavedAt: string | null;
   lastKnownModifiedMs: number | null;
   externalConflict: ExternalConflict | null;
+  sessionHydrated: boolean;
+  recoveryNotice: RecoveryNotice | null;
 
   // Editor & UI
   mode: EditorMode;
@@ -124,7 +126,13 @@ interface AppStore {
 
   // Actions
   setWorkspace: (ws: WorkspaceSnapshot | null) => void;
-  loadDocument: (path: string | null, name: string, content: string, modifiedMs?: number | null) => void;
+  loadDocument: (
+    path: string | null,
+    name: string,
+    content: string,
+    modifiedMs?: number | null,
+    opts?: { markDirty?: boolean; recoveryNotice?: RecoveryNotice | null }
+  ) => void;
   updateMarkdown: (content: string, markDirty?: boolean) => void;
   markSaved: (
     path?: string,
@@ -135,6 +143,8 @@ interface AppStore {
   rebaseDocumentPath: (path: string, name?: string) => void;
   setLastKnownModifiedMs: (ms: number | null) => void;
   setExternalConflict: (conflict: ExternalConflict | null) => void;
+  setSessionHydrated: (hydrated: boolean) => void;
+  setRecoveryNotice: (notice: RecoveryNotice | null) => void;
   setSaving: (saving: boolean) => void;
   setMode: (mode: EditorMode) => void;
   toggleMode: () => void;
@@ -259,13 +269,15 @@ export const useAppStore = create<AppStore>((set, get) => ({
   workspace: null,
   currentFilePath: null,
   currentFileName: '未命名草稿.md',
-  markdown: WELCOME_MARKDOWN,
+  markdown: '',
   docRevision: 1,
   isDirty: false,
   isSaving: false,
   lastSavedAt: null,
   lastKnownModifiedMs: null,
   externalConflict: null,
+  sessionHydrated: false,
+  recoveryNotice: null,
 
   mode: INITIAL_MODE,
   leftSidebarOpen: true,
@@ -322,32 +334,38 @@ export const useAppStore = create<AppStore>((set, get) => ({
   toast: null,
 
   setWorkspace: (workspace) => set({ workspace }),
-  loadDocument: (path, name, content, modifiedMs = null) =>
-    set((s) => ({
-      currentFilePath: path,
-      currentFileName: name,
-      markdown: content,
-      docRevision: s.docRevision + 1,
-      isDirty: false,
-      lastSavedAt: path ? new Date().toLocaleTimeString('zh-CN', { hour12: false }) : null,
-      lastKnownModifiedMs: modifiedMs ?? null,
-      externalConflict: null,
-    })),
+  loadDocument: (path, name, content, modifiedMs = null, opts) =>
+    set((s) => {
+      const markDirty = opts?.markDirty ?? false;
+      return {
+        currentFilePath: path,
+        currentFileName: name,
+        markdown: content,
+        docRevision: s.docRevision + 1,
+        isDirty: markDirty,
+        lastSavedAt:
+          path && !markDirty ? new Date().toLocaleTimeString('zh-CN', { hour12: false }) : null,
+        lastKnownModifiedMs: modifiedMs ?? null,
+        externalConflict: null,
+        recoveryNotice: opts?.recoveryNotice ?? null,
+      };
+    }),
   updateMarkdown: (content, markDirty = true) =>
     set((s) => ({
       markdown: content,
       isDirty: markDirty ? true : s.isDirty,
     })),
   markSaved: (path, name, modifiedMs, snapshot) =>
-    set((s) =>
-      applyMarkSaved(s, {
+    set((s) => {
+      const next = applyMarkSaved(s, {
         path,
         name,
         modifiedMs,
         savedAt: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
         snapshot,
-      })
-    ),
+      });
+      return next.isDirty ? next : { ...next, recoveryNotice: null };
+    }),
   rebaseDocumentPath: (path, name) =>
     set((s) => ({
       currentFilePath: path,
@@ -355,6 +373,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
     })),
   setLastKnownModifiedMs: (lastKnownModifiedMs) => set({ lastKnownModifiedMs }),
   setExternalConflict: (externalConflict) => set({ externalConflict }),
+  setSessionHydrated: (sessionHydrated) => set({ sessionHydrated }),
+  setRecoveryNotice: (recoveryNotice) => set({ recoveryNotice }),
   setSaving: (isSaving) => set({ isSaving }),
   setMode: (mode) => set({ mode }),
   toggleMode: () => set((s) => ({ mode: s.mode === 'wysiwyg' ? 'source' : 'wysiwyg' })),
