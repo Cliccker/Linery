@@ -22,7 +22,7 @@ import type { UpdateProgressEvent } from '../../types';
 
 interface UpdateDialogProps {
   onManualRecheck: () => void;
-  onSaveBeforeUpdate: () => Promise<void>;
+  onSaveBeforeUpdate: () => Promise<boolean>;
 }
 
 function formatBytes(bytes: number): string {
@@ -131,9 +131,9 @@ export function UpdateDialog({
 
     const state = useAppStore.getState();
     if (state.isDirty && state.currentFilePath) {
-      await onSaveBeforeUpdate();
+      const saved = await onSaveBeforeUpdate();
       const afterSave = useAppStore.getState();
-      if (afterSave.externalConflict || afterSave.isDirty) {
+      if (!saved || afterSave.externalConflict || afterSave.isDirty) {
         setInstallError('当前文档尚未完成保存，请先处理保存后再更新。');
         return;
       }
@@ -169,8 +169,8 @@ export function UpdateDialog({
   };
 
   const handleSaveDraftFirst = async () => {
-    await onSaveBeforeUpdate();
-    if (!useAppStore.getState().isDirty) {
+    const saved = await onSaveBeforeUpdate();
+    if (saved && !useAppStore.getState().isDirty) {
       setShowDraftWarning(false);
     }
   };

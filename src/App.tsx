@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { confirm, open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import {
@@ -7,6 +7,13 @@ import {
   useAppStore,
 } from './stores/useAppStore';
 import { api, extractErrorMessage, isConflictError } from './lib/tauri';
+import {
+  computeRenameRebase,
+  ensureCanLeaveCurrentDocument,
+  isSameOrChildPath,
+  normalizePathForCompare,
+  type UnsavedDraftChoice,
+} from './lib/documentGuard';
 import { APP_NAME } from './lib/appInfo';
 import { Topbar } from './components/Topbar';
 import { LeftSidebar } from './components/Sidebar/LeftSidebar';
@@ -14,32 +21,12 @@ import { EditorContainer, type EditorHandle } from './components/Editor/EditorCo
 import { ExportDialog } from './components/Export/ExportDialog';
 import { SettingsModal } from './components/Settings/SettingsModal';
 import { UpdateDialog } from './components/Update/UpdateDialog';
+import { UnsavedDraftDialog } from './components/UnsavedDraftDialog';
 import { QuickSwitcher } from './components/QuickSwitcher';
 import { StatusBar } from './components/StatusBar';
 import { Button, IconButton } from './components/ui';
 import { BUILTIN_PLUGINS, getEnabledPlugins } from './plugins/registry';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
-
-function normalizePathForCompare(p: string): string {
-  return p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-}
-
-function isSameOrChildPath(filePath: string, entryPath: string): boolean {
-  const f = normalizePathForCompare(filePath);
-  const e = normalizePathForCompare(entryPath);
-  return f === e || f.startsWith(`${e}/`);
-}
-
-function rebaseRenamedPath(filePath: string, oldPath: string, newPath: string): string | null {
-  const fNorm = normalizePathForCompare(filePath);
-  const oNorm = normalizePathForCompare(oldPath);
-  if (fNorm === oNorm) return newPath;
-  if (fNorm.startsWith(`${oNorm}/`)) {
-    const suffix = filePath.slice(oldPath.replace(/[\\/]+$/, '').length);
-    return `${newPath.replace(/[\\/]+$/, '')}${suffix}`;
-  }
-  return null;
-}
 
 export default function App() {
   const workspace = useAppStore((s) => s.workspace);
@@ -58,6 +45,7 @@ export default function App() {
   const setWorkspace = useAppStore((s) => s.setWorkspace);
   const loadDocument = useAppStore((s) => s.loadDocument);
   const markSaved = useAppStore((s) => s.markSaved);
+  const rebaseDocumentPath = useAppStore((s) => s.rebaseDocumentPath);
   const setSaving = useAppStore((s) => s.setSaving);
   const setLastKnownModifiedMs = useAppStore((s) => s.setLastKnownModifiedMs);
   const setExternalConflict = useAppStore((s) => s.setExternalConflict);
@@ -84,6 +72,25 @@ export default function App() {
   const activePlugins = getEnabledPlugins(enabledPlugins);
 
   const editorRef = useRef<EditorHandle | null>(null);
+  const [unsavedDraftFileName, setUnsavedDraftFileName] = useState<string | null>(null);
+  const unsavedDraftResolverRef = useRef<((choice: UnsavedDraftChoice) => void) | null>(null);
+
+  const promptUnsavedDraft = useCallback((fileName: string): Promise<UnsavedDraftChoice> => {
+    if (unsavedDraftResolverRef.current) {
+      return Promise.resolve('cancel');
+    }
+    return new Promise<UnsavedDraftChoice>((resolve) => {
+      unsavedDraftResolverRef.current = resolve;
+      setUnsavedDraftFileName(fileName);
+    });
+  }, []);
+
+  const resolveUnsavedDraftPrompt = useCallback((choice: UnsavedDraftChoice) => {
+    const resolver = unsavedDraftResolverRef.current;
+    unsavedDraftResolverRef.current = null;
+    setUnsavedDraftFileName(null);
+    resolver?.(choice);
+  }, []);
 
   const refreshWorkspace = useCallback(
     async (rootPath: string) => {
@@ -117,7 +124,7 @@ export default function App() {
   );
 
   const handleSave = useCallback(
-    async (opts?: { force?: boolean; saveAs?: boolean }) => {
+    async (opts?: { force?: boolean; saveAs?: boolean }): Promise<boolean> => {
       const state = useAppStore.getState();
       let targetPath = opts?.saveAs ? null : state.currentFilePath;
       let targetName = state.currentFileName;
@@ -128,7 +135,7 @@ export default function App() {
           defaultPath: state.currentFileName || '未命名草稿.md',
           filters: [{ name: 'Markdown 文档', extensions: ['md', 'markdown'] }],
         });
-        if (!picked) return;
+        if (!picked) return false;
         targetPath = picked;
         const parts = picked.replace(/\\/g, '/').split('/');
         targetName = parts[parts.length - 1] || '未命名草稿.md';
@@ -144,6 +151,7 @@ export default function App() {
         if (state.workspace && targetPath.startsWith(state.workspace.rootPath)) {
           refreshWorkspace(state.workspace.rootPath);
         }
+        return true;
       } catch (err) {
         setSaving(false);
         if (isConflictError(err) && targetPath) {
@@ -161,9 +169,23 @@ export default function App() {
         } else {
           showToast(`保存失败：${extractErrorMessage(err)}`, 'error');
         }
+        return false;
       }
     },
     [markSaved, refreshWorkspace, setExternalConflict, setSaving, showToast]
+  );
+
+  const canLeaveCurrentDocument = useCallback(
+    () =>
+      ensureCanLeaveCurrentDocument({
+        getState: () => useAppStore.getState(),
+        saveCurrentDocument: () => handleSave(),
+        promptUnsavedDraft,
+        onConflictBlocked: () => {
+          showToast('当前文档存在外部变更冲突，请先在顶部提示条中选择处理方式', 'error');
+        },
+      }),
+    [handleSave, promptUnsavedDraft, showToast]
   );
 
   const suppressExternalCheckRef = useRef(0);
@@ -231,9 +253,12 @@ export default function App() {
 
   const handleSelectFile = useCallback(
     async (path: string) => {
-      const state = useAppStore.getState();
-      if (state.isDirty && state.currentFilePath) {
-        await handleSave();
+      const current = useAppStore.getState().currentFilePath;
+      if (current && normalizePathForCompare(current) === normalizePathForCompare(path)) {
+        return;
+      }
+      if (!(await canLeaveCurrentDocument())) {
+        return;
       }
       try {
         const doc = await api.readDocument(path);
@@ -242,7 +267,7 @@ export default function App() {
         showToast(`打开文档失败：${extractErrorMessage(err)}`, 'error');
       }
     },
-    [handleSave, loadDocument, showToast]
+    [canLeaveCurrentDocument, loadDocument, showToast]
   );
 
   const handleOpenSingleFile = useCallback(async () => {
@@ -256,30 +281,31 @@ export default function App() {
   }, [handleSelectFile]);
 
   const handleNewDraft = useCallback(async () => {
-    const state = useAppStore.getState();
-    if (state.isDirty && state.currentFilePath) {
-      await handleSave();
+    if (!(await canLeaveCurrentDocument())) {
+      return;
     }
     loadDocument(null, '未命名草稿.md', '# \n\n');
     setTimeout(() => editorRef.current?.focus(), 60);
-  }, [handleSave, loadDocument]);
+  }, [canLeaveCurrentDocument, loadDocument]);
 
   const handleCreateDocumentWithContent = useCallback(
     async (title: string, content: string) => {
-      const state = useAppStore.getState();
-      if (state.isDirty && state.currentFilePath) {
-        await handleSave();
+      if (!(await canLeaveCurrentDocument())) {
+        return;
       }
       const cleanName = title.trim().replace(/[\\/:*?"<>|]/g, '_') || '转写文稿';
       const fileName = cleanName.endsWith('.md') ? cleanName : `${cleanName}.md`;
       loadDocument(null, fileName, content);
       setTimeout(() => editorRef.current?.focus(), 60);
     },
-    [handleSave, loadDocument]
+    [canLeaveCurrentDocument, loadDocument]
   );
 
   const handleCreateFile = useCallback(
     async (parentDir: string, name: string) => {
+      if (!(await canLeaveCurrentDocument())) {
+        return;
+      }
       try {
         const doc = await api.createFile(parentDir, name);
         loadDocument(doc.path, doc.name, doc.content, doc.modifiedMs);
@@ -288,7 +314,7 @@ export default function App() {
         showToast(extractErrorMessage(err), 'error');
       }
     },
-    [loadDocument, refreshWorkspace, showToast, workspace]
+    [canLeaveCurrentDocument, loadDocument, refreshWorkspace, showToast, workspace]
   );
 
   const handleCreateFolder = useCallback(
@@ -309,17 +335,9 @@ export default function App() {
       try {
         const newPath = await api.renameEntry(oldPath, newName);
         const latestState = useAppStore.getState();
-        if (latestState.currentFilePath) {
-          const rebased = rebaseRenamedPath(latestState.currentFilePath, oldPath, newPath);
-          if (rebased) {
-            const nextName =
-              normalizePathForCompare(latestState.currentFilePath) ===
-              normalizePathForCompare(oldPath)
-                ? newName
-                : latestState.currentFileName;
-            markSaved(rebased, nextName);
-            setExternalConflict(null);
-          }
+        const rebased = computeRenameRebase(latestState, oldPath, newPath, newName);
+        if (rebased) {
+          rebaseDocumentPath(rebased.path, rebased.name);
         }
         if (workspace) await refreshWorkspace(workspace.rootPath);
       } catch (err) {
@@ -328,7 +346,7 @@ export default function App() {
         suppressExternalCheckRef.current = Math.max(0, suppressExternalCheckRef.current - 1);
       }
     },
-    [markSaved, refreshWorkspace, setExternalConflict, showToast, workspace]
+    [rebaseDocumentPath, refreshWorkspace, showToast, workspace]
   );
 
   const handleDeleteEntry = useCallback(
@@ -726,6 +744,11 @@ export default function App() {
       <UpdateDialog
         onManualRecheck={() => handleCheckUpdates('manual')}
         onSaveBeforeUpdate={() => handleSave()}
+      />
+      <UnsavedDraftDialog
+        open={unsavedDraftFileName !== null}
+        fileName={unsavedDraftFileName ?? currentFileName}
+        onResolve={resolveUnsavedDraftPrompt}
       />
       <QuickSwitcher onSelectFile={handleSelectFile} />
 

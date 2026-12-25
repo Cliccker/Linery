@@ -126,6 +126,7 @@ interface AppStore {
   loadDocument: (path: string | null, name: string, content: string, modifiedMs?: number | null) => void;
   updateMarkdown: (content: string, markDirty?: boolean) => void;
   markSaved: (path?: string, name?: string, modifiedMs?: number | null) => void;
+  rebaseDocumentPath: (path: string, name?: string) => void;
   setLastKnownModifiedMs: (ms: number | null) => void;
   setExternalConflict: (conflict: ExternalConflict | null) => void;
   setSaving: (saving: boolean) => void;
@@ -311,6 +312,11 @@ export const useAppStore = create<AppStore>((set, get) => ({
       lastSavedAt: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
       lastKnownModifiedMs: modifiedMs !== undefined ? modifiedMs : s.lastKnownModifiedMs,
       externalConflict: null,
+    })),
+  rebaseDocumentPath: (path, name) =>
+    set((s) => ({
+      currentFilePath: path,
+      currentFileName: name ?? s.currentFileName,
     })),
   setLastKnownModifiedMs: (lastKnownModifiedMs) => set({ lastKnownModifiedMs }),
   setExternalConflict: (externalConflict) => set({ externalConflict }),
