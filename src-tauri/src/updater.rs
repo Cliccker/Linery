@@ -58,12 +58,30 @@ pub struct UpdateProgressEvent {
     pub message: String,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+enum NotesField {
+    Text(String),
+    Lines(Vec<String>),
+}
+
+fn deserialize_optional_notes<'de, D>(deserializer: D) -> Result<Option<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw = Option::<NotesField>::deserialize(deserializer)?;
+    Ok(raw.map(|v| match v {
+        NotesField::Text(s) => s,
+        NotesField::Lines(lines) => lines.join("\n"),
+    }))
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PortableManifest {
     pub version: String,
     #[serde(default)]
     pub pub_date: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_optional_notes")]
     pub notes: Option<String>,
     pub url: String,
     #[serde(default)]
@@ -1109,6 +1127,28 @@ mod tests {
             Some("2026-12-22".to_string())
         );
         assert_eq!(normalize_date_display("   "), None);
+    }
+
+    #[test]
+    fn portable_manifest_accepts_string_or_line_array_notes() {
+        let single: PortableManifest = serde_json::from_value(serde_json::json!({
+            "version": "0.5.0",
+            "notes": "line1\nline2",
+            "url": "https://example.com/a.zip"
+        }))
+        .unwrap();
+        assert_eq!(single.notes.as_deref(), Some("line1\nline2"));
+
+        let array: PortableManifest = serde_json::from_value(serde_json::json!({
+            "version": "0.5.0",
+            "notes": ["### 新增功能", "- **极简计时器**"],
+            "url": "https://example.com/a.zip"
+        }))
+        .unwrap();
+        assert_eq!(
+            array.notes.as_deref(),
+            Some("### 新增功能\n- **极简计时器**")
+        );
     }
 
     #[test]

@@ -1,5 +1,5 @@
 export const APP_NAME = 'Linery';
-export const APP_VERSION = '0.5.0';
+export const APP_VERSION = '0.5.1';
 export const APP_AUTHOR = 'Hannnk (@Cliccker)';
 export const APP_AUTHOR_URL = 'https://github.com/Cliccker';
 export const APP_LICENSE = 'MIT License';

@@ -111,8 +111,19 @@ jobs:
 
           $sha256 = (Get-FileHash -Algorithm SHA256 -Path $zipName).Hash.ToLowerInvariant()
           $size = (Get-Item $zipName).Length
-          $releaseBody = gh release view "$tag" --json body --jq '.body' 2>$null
-          if (-not $releaseBody) {
+          $releaseJson = gh release view "$tag" --json body 2>$null | Out-String
+          $releaseBody = ''
+          if (-not [string]::IsNullOrWhiteSpace($releaseJson)) {
+            try {
+              $parsedRelease = $releaseJson | ConvertFrom-Json
+              if ($parsedRelease -and $parsedRelease.body) {
+                $releaseBody = [string]$parsedRelease.body
+              }
+            } catch {
+              $releaseBody = ''
+            }
+          }
+          if ([string]::IsNullOrWhiteSpace($releaseBody)) {
             $releaseBody = "Linery ${tag} 绿色便携版更新。"
           }
           $manifest = [ordered]@{

@@ -99,8 +99,13 @@ export function rewriteLatestJson(rawText, ctx) {
 
 export function rewritePortableManifest(rawText, ctx) {
   const data = parseJsonText(rawText);
-  if (data && typeof data === 'object' && typeof data.url === 'string') {
-    data.url = rewriteDownloadUrl(data.url, ctx);
+  if (data && typeof data === 'object') {
+    if (typeof data.url === 'string') {
+      data.url = rewriteDownloadUrl(data.url, ctx);
+    }
+    if (Array.isArray(data.notes)) {
+      data.notes = data.notes.join('\n');
+    }
   }
   return JSON.stringify(data, null, 2) + '\n';
 }

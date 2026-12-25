@@ -5,22 +5,32 @@ interface ReleaseNotesMarkdownProps {
   markdown: string;
 }
 
-const INLINE_TOKEN_RE =
-  /(`[^`\n]+`|\*\*[^*\n]+?\*\*|~~[^~\n]+?~~|\*[^*\n]+?\*|\[[^\]]+\]\((https?:\/\/[^\s)]+)\))/g;
+const INLINE_TOKEN_PATTERN =
+  '(`[^`\\n]+`|\\*\\*[^*\\n]+?\\*\\*|~~[^~\\n]+?~~|\\*[^*\\n]+?\\*|\\[[^\\]]+\\]\\((https?:\\/\\/[^\\s)]+)\\))';
+const MAX_INLINE_DEPTH = 6;
 
-function renderInline(text: string, keyPrefix: string): ReactNode[] {
+function renderInline(text: string, keyPrefix: string, depth = 0): ReactNode[] {
+  if (depth >= MAX_INLINE_DEPTH) {
+    return [text];
+  }
+
   const nodes: ReactNode[] = [];
+  const tokenRe = new RegExp(INLINE_TOKEN_PATTERN, 'g');
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   let idx = 0;
 
-  INLINE_TOKEN_RE.lastIndex = 0;
-  while ((match = INLINE_TOKEN_RE.exec(text)) !== null) {
+  while ((match = tokenRe.exec(text)) !== null) {
     if (match.index > lastIndex) {
       nodes.push(text.slice(lastIndex, match.index));
     }
 
     const token = match[0];
+    if (token.length === 0) {
+      tokenRe.lastIndex += 1;
+      continue;
+    }
+
     const key = `${keyPrefix}-${idx++}`;
 
     if (token.startsWith('`') && token.endsWith('`')) {
@@ -35,19 +45,19 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
     } else if (token.startsWith('**') && token.endsWith('**')) {
       nodes.push(
         <strong key={key} className="font-semibold text-[var(--ink-primary)]">
-          {renderInline(token.slice(2, -2), `${key}-b`)}
+          {renderInline(token.slice(2, -2), `${key}-b`, depth + 1)}
         </strong>
       );
     } else if (token.startsWith('~~') && token.endsWith('~~')) {
       nodes.push(
         <del key={key} className="text-[var(--ink-muted)]">
-          {renderInline(token.slice(2, -2), `${key}-d`)}
+          {renderInline(token.slice(2, -2), `${key}-d`, depth + 1)}
         </del>
       );
     } else if (token.startsWith('*') && token.endsWith('*')) {
       nodes.push(
         <em key={key} className="italic">
-          {renderInline(token.slice(1, -1), `${key}-i`)}
+          {renderInline(token.slice(1, -1), `${key}-i`, depth + 1)}
         </em>
       );
     } else if (token.startsWith('[') && match[2]) {
@@ -224,6 +234,10 @@ export function ReleaseNotesMarkdown({ markdown }: ReleaseNotesMarkdownProps) {
       )
     ) {
       paraLines.push(lines[i].trim());
+      i += 1;
+    }
+    if (paraLines.length === 0) {
+      paraLines.push(trimmed);
       i += 1;
     }
     const key = `b-${blockKey++}`;
