@@ -3,6 +3,7 @@ import type {
   AsrStatus,
   AsrTranscribeRequest,
   AsrTranscribeResult,
+  BootstrapPayload,
   DocumentPayload,
   FlomoMcpConfig,
   FlomoMemo,
@@ -39,8 +40,11 @@ export function isConflictError(err: unknown): boolean {
 }
 
 export const api = {
+  bootstrap: () => invoke<BootstrapPayload>('cmd_bootstrap'),
   openWorkspace: (path: string) =>
     invoke<WorkspaceSnapshot>('cmd_open_workspace', { path }),
+  refreshWorkspace: (path: string) =>
+    invoke<WorkspaceSnapshot>('cmd_refresh_workspace', { path }),
   readDocument: (path: string) =>
     invoke<DocumentPayload>('cmd_read_document', { path }),
   statDocument: (path: string) =>

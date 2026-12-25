@@ -183,6 +183,33 @@ interface AppStore {
   clearToast: () => void;
 }
 
+export const DEFAULT_MODE_STORAGE_KEY = 'linery-default-mode';
+
+export function getInitialMode(
+  storage?: Pick<Storage, 'getItem'> | null
+): EditorMode {
+  try {
+    const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+    const saved = store?.getItem(DEFAULT_MODE_STORAGE_KEY);
+    if (saved === 'source' || saved === 'wysiwyg') return saved;
+  } catch {
+    // ignore
+  }
+  return 'wysiwyg';
+}
+
+export function persistDefaultMode(
+  mode: EditorMode,
+  storage?: Pick<Storage, 'setItem'> | null
+): void {
+  try {
+    const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+    store?.setItem(DEFAULT_MODE_STORAGE_KEY, mode);
+  } catch {
+    // ignore
+  }
+}
+
 function getInitialTheme(): ThemePreference {
   try {
     const saved =
@@ -226,6 +253,8 @@ export function applyThemeToDocument(theme: ThemePreference) {
 
 let toastTimer: number | null = null;
 
+const INITIAL_MODE = getInitialMode();
+
 export const useAppStore = create<AppStore>((set, get) => ({
   workspace: null,
   currentFilePath: null,
@@ -238,7 +267,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   lastKnownModifiedMs: null,
   externalConflict: null,
 
-  mode: 'wysiwyg',
+  mode: INITIAL_MODE,
   leftSidebarOpen: true,
   leftSidebarTab: 'files',
   rightSidebarOpen: false,
@@ -253,7 +282,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   typographyDraft: null,
 
   preferences: {
-    defaultMode: 'wysiwyg',
+    defaultMode: INITIAL_MODE,
     autoSaveEnabled: true,
     autoSaveDelayMs: 1200,
     autoCheckUpdate: true,
@@ -421,17 +450,17 @@ export const useAppStore = create<AppStore>((set, get) => ({
       typographyDraft: null,
     }),
 
-  setPreferences: (patch) =>
+  setPreferences: (patch) => {
+    if (patch.defaultMode === 'wysiwyg' || patch.defaultMode === 'source') {
+      persistDefaultMode(patch.defaultMode);
+    }
     set((s) => ({
       preferences: { ...s.preferences, ...patch },
-    })),
+    }));
+  },
   setPluginEnabled: (pluginId, enabled) =>
     set((s) => ({
       enabledPlugins: { ...s.enabledPlugins, [pluginId]: enabled },
-      // Automatically close flomo sidebar & composer if disabled
-      ...(pluginId === 'flomo' && !enabled
-        ? { rightSidebarOpen: false, flomoComposerOpen: false }
-        : {}),
     })),
   hydratePlugins: (map) =>
     set((s) => ({

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { Suspense, useMemo } from 'react';
 import { Monitor, Moon, Sun, Type } from 'lucide-react';
 import { useAppStore } from '../stores/useAppStore';
 import { computeWordStats } from '../lib/markdown';
@@ -61,10 +61,12 @@ export function StatusBar() {
       </div>
 
       <div className="flex items-center gap-1.5">
-        {statusBarPlugins.map((plugin) => {
-          const Widget = plugin.StatusBarWidgets;
-          return Widget ? <Widget key={plugin.id} /> : null;
-        })}
+        <Suspense fallback={null}>
+          {statusBarPlugins.map((plugin) => {
+            const Widget = plugin.StatusBarWidgets;
+            return Widget ? <Widget key={plugin.id} /> : null;
+          })}
+        </Suspense>
 
         <IconButton
           onClick={() => setFontPreset(fontPreset === 'serif' ? 'sans' : 'serif')}

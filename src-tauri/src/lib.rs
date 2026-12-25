@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 use serde::{Deserialize, Serialize};
@@ -37,8 +38,8 @@ use crate::updater::{
 };
 use crate::workspace::{
     create_file, create_folder, delete_entry, open_workspace, read_document, rename_entry,
-    stat_document_modified_ms, write_document_checked, DocumentPayload, SaveResult,
-    WorkspaceSnapshot,
+    should_emit_watch_event, stat_document_modified_ms, write_document_checked, DocumentPayload,
+    SaveResult, WatchDebouncer, WorkspaceSnapshot,
 };
 
 const DB_FILENAME: &str = "linery.db";
@@ -77,12 +78,13 @@ struct AppState {
     app_data: PathBuf,
     is_portable: bool,
     db_path: PathBuf,
+    db_recovered: bool,
     assets_dir: PathBuf,
     asr_dir: PathBuf,
     asr_download_cancel: Arc<AtomicBool>,
     asr_transcribe_cancel: Arc<AtomicBool>,
     updater: Arc<UpdaterState>,
-    watcher: Mutex<Option<RecommendedWatcher>>,
+    watcher: Mutex<Option<(PathBuf, RecommendedWatcher)>>,
 }
 
 fn migrate_legacy_db_if_needed(app_data: &std::path::Path) {
@@ -102,6 +104,14 @@ fn migrate_legacy_db_if_needed(app_data: &std::path::Path) {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct BootstrapPayload {
+    settings: BTreeMap<String, String>,
+    updater_env: UpdaterEnvInfo,
+    db_recovered: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct FlomoMcpConfig {
     endpoint: String,
     has_token: bool,
@@ -109,37 +119,81 @@ struct FlomoMcpConfig {
 }
 
 #[tauri::command]
-fn cmd_open_workspace(
+async fn cmd_bootstrap(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<BootstrapPayload> {
+    let settings = {
+        let db = state.db.lock().map_err(|_| db_lock_error())?;
+        get_public_settings(&db)?
+    };
+    let ver = app.package_info().version.to_string();
+    let updater_env = get_updater_env(&ver, state.is_portable);
+    Ok(BootstrapPayload {
+        settings,
+        updater_env,
+        db_recovered: state.db_recovered,
+    })
+}
+
+#[tauri::command]
+async fn cmd_open_workspace(
     app: AppHandle,
     state: State<'_, AppState>,
     path: String,
 ) -> AppResult<WorkspaceSnapshot> {
-    let snapshot = open_workspace(&path)?;
+    let snapshot = tokio::task::spawn_blocking(move || open_workspace(&path))
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))??;
+
     if let Ok(db) = state.db.lock() {
         let _ = db.set_setting("last_workspace", &snapshot.root_path);
     }
 
-    // Start watching workspace for external changes
-    let app_clone = app.clone();
+    // Only create/replace filesystem watcher when the workspace root actually changes
     let root_for_watch = PathBuf::from(&snapshot.root_path);
-    if let Ok(mut watcher) = notify::recommended_watcher(move |res: Result<Event, notify::Error>| {
-        if let Ok(ev) = res {
-            if !ev.kind.is_access() {
-                let _ = app_clone.emit("workspace:changed", ());
-            }
-        }
-    }) {
-        if watcher
-            .watch(&root_for_watch, RecursiveMode::Recursive)
-            .is_ok()
+    let already_watching = state
+        .watcher
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(|(p, _)| p == &root_for_watch))
+        .unwrap_or(false);
+
+    if !already_watching {
+        let app_clone = app.clone();
+        let filter_root = root_for_watch.clone();
+        let debouncer = WatchDebouncer::new(Duration::from_millis(250));
+        if let Ok(mut watcher) =
+            notify::recommended_watcher(move |res: Result<Event, notify::Error>| {
+                if let Ok(ev) = res {
+                    if should_emit_watch_event(&filter_root, &ev) {
+                        let emit_app = app_clone.clone();
+                        debouncer.trigger(move || {
+                            let _ = emit_app.emit("workspace:changed", ());
+                        });
+                    }
+                }
+            })
         {
-            if let Ok(mut guard) = state.watcher.lock() {
-                *guard = Some(watcher);
+            if watcher
+                .watch(&root_for_watch, RecursiveMode::Recursive)
+                .is_ok()
+            {
+                if let Ok(mut guard) = state.watcher.lock() {
+                    *guard = Some((root_for_watch, watcher));
+                }
             }
         }
     }
 
     Ok(snapshot)
+}
+
+#[tauri::command]
+async fn cmd_refresh_workspace(path: String) -> AppResult<WorkspaceSnapshot> {
+    tokio::task::spawn_blocking(move || open_workspace(&path))
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?
 }
 
 #[tauri::command]
@@ -219,6 +273,7 @@ fn cmd_flomo_import_file(
     state: State<'_, AppState>,
     file_path: String,
 ) -> AppResult<ImportSummary> {
+    std::fs::create_dir_all(&state.assets_dir)?;
     let mut db = state
         .db
         .lock()
@@ -389,20 +444,37 @@ async fn resolve_valid_token(state: &State<'_, AppState>) -> AppResult<Option<St
 }
 
 #[tauri::command]
-fn cmd_flomo_get_mcp_config(state: State<'_, AppState>) -> AppResult<FlomoMcpConfig> {
-    let db = state
-        .db
-        .lock()
-        .map_err(|_| db_lock_error())?;
-    let endpoint = db
-        .get_setting("flomo_mcp_endpoint")?
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| DEFAULT_FLOMO_MCP_URL.to_string());
-    let fallback_days = db
-        .get_setting("flomo_mcp_fallback_days")?
-        .and_then(|s| s.parse::<i64>().ok())
-        .unwrap_or(30);
-    let has_token = load_effective_token(&db).is_some();
+async fn cmd_flomo_get_mcp_config(state: State<'_, AppState>) -> AppResult<FlomoMcpConfig> {
+    let (endpoint, fallback_days, has_fallback_token) = {
+        let db = state
+            .db
+            .lock()
+            .map_err(|_| db_lock_error())?;
+        let endpoint = db
+            .get_setting("flomo_mcp_endpoint")?
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| DEFAULT_FLOMO_MCP_URL.to_string());
+        let fallback_days = db
+            .get_setting("flomo_mcp_fallback_days")?
+            .and_then(|s| s.parse::<i64>().ok())
+            .unwrap_or(30);
+        let has_fallback_token = db
+            .get_setting("flomo_mcp_token_fallback")
+            .ok()
+            .flatten()
+            .filter(|s| !s.trim().is_empty())
+            .is_some();
+        (endpoint, fallback_days, has_fallback_token)
+    };
+
+    let has_token = if has_fallback_token {
+        true
+    } else {
+        tokio::task::spawn_blocking(|| load_token_secure().is_some())
+            .await
+            .map_err(|e| AppError::Internal(e.to_string()))?
+    };
+
     Ok(FlomoMcpConfig {
         endpoint,
         has_token,
@@ -679,7 +751,6 @@ fn cmd_flomo_clear_local_data(state: State<'_, AppState>) -> AppResult<FlomoClea
     if state.assets_dir.exists() {
         let _ = std::fs::remove_dir_all(&state.assets_dir);
     }
-    let _ = std::fs::create_dir_all(&state.assets_dir);
     Ok(FlomoClearDataResult {
         removed_memos,
         reclaimed_bytes,
@@ -812,22 +883,30 @@ pub fn run() {
             let db_path = app_data.join(DB_FILENAME);
 
             // Unified plugin local data root: <app_data>/plugins/<plugin-id>/
+            // Defer creating plugin subdirectories until the plugin is actually used.
             let plugins_root = app_data.join("plugins");
             let assets_dir = plugins_root.join("flomo").join("assets");
             migrate_legacy_plugin_dir(&app_data.join("flomo_assets"), &assets_dir);
-            std::fs::create_dir_all(&assets_dir)?;
 
             let asr_dir = plugins_root.join("transcribe");
             migrate_legacy_plugin_dir(&app_data.join("asr"), &asr_dir);
 
-            let db = FlomoDb::open(&db_path)
+            let (db, recovered_backup) = FlomoDb::open_with_recovery(&db_path)
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
+            let db_recovered = recovered_backup.is_some();
+            if let Some(backup_path) = recovered_backup {
+                tracing::warn!(
+                    "Recovered corrupted local database; backup saved to {:?}",
+                    backup_path
+                );
+            }
 
             app.manage(AppState {
                 db: Mutex::new(db),
                 app_data,
                 is_portable,
                 db_path,
+                db_recovered,
                 assets_dir,
                 asr_dir,
                 asr_download_cancel: Arc::new(AtomicBool::new(false)),
@@ -835,10 +914,24 @@ pub fn run() {
                 updater: Arc::new(UpdaterState::default()),
                 watcher: Mutex::new(None),
             });
+
+            // Safety fallback: ensure main window cannot stay permanently hidden if frontend fails to reveal
+            let fallback_handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(1500)).await;
+                if let Some(win) = fallback_handle.get_webview_window("main") {
+                    if !win.is_visible().unwrap_or(true) {
+                        let _ = win.show();
+                    }
+                }
+            });
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            cmd_bootstrap,
             cmd_open_workspace,
+            cmd_refresh_workspace,
             cmd_read_document,
             cmd_stat_document,
             cmd_write_document,

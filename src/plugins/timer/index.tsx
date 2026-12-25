@@ -1,8 +1,17 @@
+import { lazy } from 'react';
 import { Timer } from 'lucide-react';
 import type { LineryPlugin } from '../types';
-import { TimerPluginSettings } from './TimerPluginSettings';
-import { TimerFocusWidget, TimerStatusBarWidget } from './TimerStatusBarWidget';
 import { TIMER_FOCUS_SETTING_KEY, useTimerStore } from './useTimerStore';
+
+const LazyTimerPluginSettings = lazy(() =>
+  import('./TimerPluginSettings').then((m) => ({ default: m.TimerPluginSettings }))
+);
+const LazyTimerStatusBarWidget = lazy(() =>
+  import('./TimerStatusBarWidget').then((m) => ({ default: m.TimerStatusBarWidget }))
+);
+const LazyTimerFocusWidget = lazy(() =>
+  import('./TimerStatusBarWidget').then((m) => ({ default: m.TimerFocusWidget }))
+);
 
 export const timerPlugin: LineryPlugin = {
   id: 'timer',
@@ -12,9 +21,9 @@ export const timerPlugin: LineryPlugin = {
   version: '0.1.0',
   defaultEnabled: false,
   Icon: Timer,
-  StatusBarWidgets: TimerStatusBarWidget,
-  FocusWidgets: TimerFocusWidget,
-  SettingsSection: TimerPluginSettings,
+  StatusBarWidgets: LazyTimerStatusBarWidget,
+  FocusWidgets: LazyTimerFocusWidget,
+  SettingsSection: LazyTimerPluginSettings,
   hydrateSettings: (settings) => {
     if (settings[TIMER_FOCUS_SETTING_KEY] !== undefined) {
       useTimerStore

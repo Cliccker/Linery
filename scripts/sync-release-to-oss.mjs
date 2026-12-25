@@ -98,6 +98,40 @@ export function rewriteLatestJson(rawText, ctx) {
   return JSON.stringify(data, null, 2) + '\n';
 }
 
+/**
+ * Merge a previously synced versioned `latest.json` from OSS with an incoming
+ * `latest.json` for the same release version so partial-platform or single-platform
+ * re-run syncs never drop already-published platforms. Incoming entries win on key collision.
+ */
+export function mergeLatestJsonManifests(existingRaw, incomingRaw) {
+  const incoming = parseJsonText(incomingRaw);
+  if (!existingRaw || !incoming || typeof incoming !== 'object') {
+    return JSON.stringify(incoming, null, 2) + '\n';
+  }
+  let existing;
+  try {
+    existing = parseJsonText(existingRaw);
+  } catch {
+    return JSON.stringify(incoming, null, 2) + '\n';
+  }
+  if (
+    existing &&
+    typeof existing === 'object' &&
+    existing.version &&
+    existing.version === incoming.version &&
+    existing.platforms &&
+    typeof existing.platforms === 'object'
+  ) {
+    const incomingPlatforms =
+      incoming.platforms && typeof incoming.platforms === 'object' ? incoming.platforms : {};
+    incoming.platforms = {
+      ...existing.platforms,
+      ...incomingPlatforms,
+    };
+  }
+  return JSON.stringify(incoming, null, 2) + '\n';
+}
+
 export function rewritePortableManifest(rawText, ctx) {
   const data = parseJsonText(rawText);
   if (data && typeof data === 'object') {
@@ -129,6 +163,26 @@ function loadAliOss() {
     }
   }
   throw new Error(`Failed to load ali-oss module: ${lastErr?.message || lastErr}`);
+}
+
+async function readExistingOssText(client, objectKey) {
+  try {
+    const result = await client.get(objectKey);
+    if (result && result.content) {
+      return Buffer.isBuffer(result.content)
+        ? result.content.toString('utf8')
+        : String(result.content);
+    }
+    return null;
+  } catch (err) {
+    const code = err?.code || err?.name || '';
+    const status = err?.status || err?.statusCode;
+    if (status === 404 || code === 'NoSuchKey' || code === 'NoSuchKeyError') {
+      return null;
+    }
+    console.warn(`[warn] Failed to read existing ${objectKey} from OSS (${err?.message || err}); proceeding without merge.`);
+    return null;
+  }
 }
 
 async function uploadFile(client, objectKey, filePath, headers) {
@@ -238,10 +292,22 @@ async function main() {
   }
 
   // 2. Upload rewritten manifests last with no-cache so updaters pick up new releases immediately
+  if (rewrittenManifests.size === 0) {
+    console.warn(`[warn] No updater manifests found in ${assetsDir}; synced ${binaryAssets.length} binary asset(s) only.`);
+  }
   for (const [name, content] of rewrittenManifests.entries()) {
-    const buffer = Buffer.from(content, 'utf8');
     const versionedKey = joinObjectKey(ossPrefix, 'releases', tag, name);
     const latestKey = joinObjectKey(ossPrefix, name);
+
+    let finalContent = content;
+    if (name === 'latest.json') {
+      const existingRaw = await readExistingOssText(client, versionedKey);
+      if (existingRaw) {
+        finalContent = mergeLatestJsonManifests(existingRaw, content);
+      }
+    }
+
+    const buffer = Buffer.from(finalContent, 'utf8');
 
     console.log(`[oss] Uploading rewritten ${name} -> ${versionedKey}`);
     await client.put(versionedKey, buffer, {
@@ -260,7 +326,9 @@ async function main() {
     });
   }
 
-  console.log(`[oss] Sync completed for ${tag} (${ossBaseUrl}).`);
+  console.log(
+    `[oss] Sync completed for ${tag} (${ossBaseUrl}): ${binaryAssets.length} binary asset(s), ${rewrittenManifests.size} manifest(s).`
+  );
 }
 
 const isDirectRun =

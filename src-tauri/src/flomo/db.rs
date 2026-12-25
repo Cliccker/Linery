@@ -1,12 +1,14 @@
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
+
+const SCHEMA_VERSION: i64 = 1;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -97,6 +99,20 @@ impl FlomoDb {
         Ok(db)
     }
 
+    /// Open the SQLite database with automatic quarantine & recovery if the file is corrupted
+    /// (`NotADatabase` / `DatabaseCorrupt`). Returns `(db, Some(backup_path))` when recovered.
+    pub fn open_with_recovery(path: &Path) -> AppResult<(Self, Option<PathBuf>)> {
+        match Self::open(path) {
+            Ok(db) => Ok((db, None)),
+            Err(err) if is_corrupt_db_error(&err) => {
+                let backup = quarantine_corrupt_db(path)?;
+                let db = Self::open(path)?;
+                Ok((db, Some(backup)))
+            }
+            Err(err) => Err(err),
+        }
+    }
+
     #[cfg(test)]
     pub fn open_in_memory() -> AppResult<Self> {
         let conn = Connection::open_in_memory()?;
@@ -107,6 +123,17 @@ impl FlomoDb {
 
     fn init_schema(&self) -> AppResult<()> {
         self.conn.busy_timeout(Duration::from_secs(5))?;
+        self.conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+
+        // Fast-path: skip redundant DDL on already-initialized databases.
+        // Also forces SQLite to validate the database header immediately on open.
+        let version: i64 = self
+            .conn
+            .query_row("PRAGMA user_version;", [], |r| r.get(0))?;
+        if version >= SCHEMA_VERSION {
+            return Ok(());
+        }
+
         self.conn.execute_batch(
             r#"
             PRAGMA journal_mode = WAL;
@@ -154,6 +181,8 @@ impl FlomoDb {
                 key TEXT PRIMARY KEY,
                 value TEXT NOT NULL
             );
+
+            PRAGMA user_version = 1;
             "#,
         )?;
         Ok(())
@@ -837,4 +866,131 @@ mod tests {
         assert_eq!(db_b.get_setting("writer_a").unwrap().as_deref(), Some("ok"));
         assert_eq!(db_b.get_setting("writer_b").unwrap().as_deref(), Some("ok"));
     }
+
+    #[test]
+    fn test_corrupt_db_is_quarantined_and_recovered() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("linery.db");
+        let wal_path = dir.path().join("linery.db-wal");
+        let shm_path = dir.path().join("linery.db-shm");
+
+        let garbage = b"NOT_A_VALID_SQLITE_DATABASE_HEADER_GARBAGE_BYTES_0123456789";
+        std::fs::write(&db_path, garbage).unwrap();
+        std::fs::write(&wal_path, b"corrupt-wal").unwrap();
+        std::fs::write(&shm_path, b"corrupt-shm").unwrap();
+
+        let (db, backup) = FlomoDb::open_with_recovery(&db_path).unwrap();
+        let backup_path = backup.expect("should report quarantined backup path");
+        assert!(backup_path.exists());
+        assert!(backup_path
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .starts_with("linery.db.corrupt-"));
+        assert_eq!(std::fs::read(&backup_path).unwrap(), garbage);
+        // Sidecars must never retain corrupt bytes (either quarantined alongside backup or cleaned by SQLite)
+        if wal_path.exists() {
+            assert_ne!(std::fs::read(&wal_path).unwrap(), b"corrupt-wal");
+        }
+        if shm_path.exists() {
+            assert_ne!(std::fs::read(&shm_path).unwrap(), b"corrupt-shm");
+        }
+
+        // Direct unit check of quarantine_corrupt_db sidecar renaming
+        let dir2 = tempfile::tempdir().unwrap();
+        let db2 = dir2.path().join("linery.db");
+        let wal2 = dir2.path().join("linery.db-wal");
+        let shm2 = dir2.path().join("linery.db-shm");
+        std::fs::write(&db2, garbage).unwrap();
+        std::fs::write(&wal2, b"corrupt-wal").unwrap();
+        std::fs::write(&shm2, b"corrupt-shm").unwrap();
+        let b2 = quarantine_corrupt_db(&db2).unwrap();
+        let b2_name = b2.file_name().unwrap().to_string_lossy().to_string();
+        assert_eq!(
+            std::fs::read(dir2.path().join(format!("{}-wal", b2_name))).unwrap(),
+            b"corrupt-wal"
+        );
+        assert_eq!(
+            std::fs::read(dir2.path().join(format!("{}-shm", b2_name))).unwrap(),
+            b"corrupt-shm"
+        );
+
+        // Fresh DB must be fully operational
+        db.set_setting("pref.defaultMode", "source").unwrap();
+        assert_eq!(
+            db.get_setting("pref.defaultMode").unwrap().as_deref(),
+            Some("source")
+        );
+    }
+
+    #[test]
+    fn test_schema_user_version_fast_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("linery.db");
+
+        {
+            let db = FlomoDb::open(&db_path).unwrap();
+            let ver: i64 = db
+                .conn
+                .query_row("PRAGMA user_version;", [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(ver, SCHEMA_VERSION);
+            db.set_setting("k", "v").unwrap();
+        }
+
+        // Re-opening hits user_version fast-path and keeps foreign_keys enabled & data intact
+        let (db2, backup) = FlomoDb::open_with_recovery(&db_path).unwrap();
+        assert!(backup.is_none());
+        let ver: i64 = db2
+            .conn
+            .query_row("PRAGMA user_version;", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(ver, SCHEMA_VERSION);
+        let fk: i64 = db2
+            .conn
+            .query_row("PRAGMA foreign_keys;", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(fk, 1);
+        assert_eq!(db2.get_setting("k").unwrap().as_deref(), Some("v"));
+    }
+}
+
+fn is_corrupt_db_error(err: &AppError) -> bool {
+    matches!(
+        err,
+        AppError::Db(rusqlite::Error::SqliteFailure(inner, _))
+            if matches!(inner.code, ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt)
+    )
+}
+
+fn quarantine_corrupt_db(path: &Path) -> AppResult<PathBuf> {
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let file_name = path
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "linery.db".to_string());
+    let ts = chrono::Utc::now().format("%Y%m%d%H%M%S").to_string();
+
+    let mut backup_name = format!("{}.corrupt-{}", file_name, ts);
+    let mut backup_path = parent.join(&backup_name);
+    let mut seq = 1u32;
+    while backup_path.exists() {
+        backup_name = format!("{}.corrupt-{}-{}", file_name, ts, seq);
+        backup_path = parent.join(&backup_name);
+        seq += 1;
+    }
+
+    if path.exists() {
+        std::fs::rename(path, &backup_path)?;
+    }
+
+    for suffix in ["-wal", "-shm"] {
+        let side = parent.join(format!("{}{}", file_name, suffix));
+        if side.exists() {
+            let side_backup = parent.join(format!("{}{}", backup_name, suffix));
+            let _ = std::fs::rename(&side, &side_backup);
+        }
+    }
+
+    Ok(backup_path)
 }

@@ -13,7 +13,7 @@ import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { search, searchKeymap } from '@codemirror/search';
 import { tags } from '@lezer/highlight';
 import { CODEMIRROR_ZH_CN_PHRASES } from '../../lib/editorLocale';
-import type { EditorHandle } from './WysiwygEditor';
+import type { EditorHandle } from './types';
 
 interface SourceEditorProps {
   initialMarkdown: string;

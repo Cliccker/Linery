@@ -1,6 +1,7 @@
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -75,6 +76,99 @@ fn should_skip_dir(name: &str) -> bool {
 
 fn should_skip_file(name: &str) -> bool {
     name.starts_with('.')
+}
+
+/// Returns true if a filesystem watcher event path inside `root` should be ignored
+/// (e.g. `.git/`, `node_modules/`, `target/`, hidden dot files, or `.linery-tmp-*` atomic temp files).
+pub fn should_ignore_watch_path(root: &Path, path: &Path) -> bool {
+    let rel = path.strip_prefix(root).unwrap_or(path);
+    for comp in rel.components() {
+        if let Component::Normal(os_name) = comp {
+            let name = os_name.to_string_lossy();
+            if name.starts_with('.')
+                || name.starts_with(".linery-tmp-")
+                || IGNORED_DIRS.contains(&name.as_ref())
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Returns true if a `notify::Event` represents a relevant workspace change worth emitting.
+pub fn should_emit_watch_event(root: &Path, event: &notify::Event) -> bool {
+    if event.kind.is_access() || event.paths.is_empty() {
+        return false;
+    }
+    event
+        .paths
+        .iter()
+        .any(|p| !should_ignore_watch_path(root, p))
+}
+
+/// Trailing-edge debouncer for filesystem watcher notifications.
+/// Coalesces rapid bursts (e.g. single atomic save or git operations) into one callback.
+#[derive(Clone)]
+pub struct WatchDebouncer {
+    delay: Duration,
+    deadline: Arc<Mutex<Option<Instant>>>,
+}
+
+impl WatchDebouncer {
+    pub fn new(delay: Duration) -> Self {
+        Self {
+            delay,
+            deadline: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    /// Record an event; invokes `on_fire` once after `delay` elapses with no newer events.
+    pub fn trigger<F>(&self, on_fire: F)
+    where
+        F: FnOnce() + Send + 'static,
+    {
+        let next_deadline = Instant::now() + self.delay;
+        let should_spawn = {
+            let Ok(mut guard) = self.deadline.lock() else {
+                return;
+            };
+            let was_idle = guard.is_none();
+            *guard = Some(next_deadline);
+            was_idle
+        };
+
+        if should_spawn {
+            let deadline_ref = Arc::clone(&self.deadline);
+            std::thread::spawn(move || loop {
+                let wait = {
+                    let Ok(mut guard) = deadline_ref.lock() else {
+                        return;
+                    };
+                    match *guard {
+                        Some(target) => {
+                            let now = Instant::now();
+                            if now >= target {
+                                *guard = None;
+                                None
+                            } else {
+                                Some(target.saturating_duration_since(now))
+                            }
+                        }
+                        None => return,
+                    }
+                };
+
+                match wait {
+                    Some(dur) => std::thread::sleep(dur),
+                    None => {
+                        on_fire();
+                        return;
+                    }
+                }
+            });
+        }
+    }
 }
 
 fn normalize_canonical_path(path: PathBuf) -> PathBuf {
@@ -608,5 +702,58 @@ mod tests {
         assert!(names.contains(&"1. 第一章.md"));
         assert!(names.contains(&"2026.12.25 随笔.md"));
         assert!(names.contains(&"already.md"));
+    }
+
+    #[test]
+    fn watch_path_filter_ignores_git_node_modules_and_temp_files() {
+        let root = PathBuf::from("/workspace/notes");
+
+        for ignored in [
+            root.join(".git").join("index.lock"),
+            root.join(".git").join("objects").join("ab").join("1234"),
+            root.join("node_modules").join("pkg").join("README.md"),
+            root.join("target").join("debug").join("linery.exe"),
+            root.join(".DS_Store"),
+            root.join(".linery-tmp-550e8400-e29b.tmp"),
+            root.join("sub").join(".linery-tmp-abc.tmp"),
+            root.join(".obsidian").join("workspace.json"),
+        ] {
+            assert!(
+                should_ignore_watch_path(&root, &ignored),
+                "expected watcher to ignore {:?}",
+                ignored
+            );
+        }
+
+        for allowed in [
+            root.join("chapter1.md"),
+            root.join("essays").join("2026-draft.md"),
+            root.join("notes.txt"),
+        ] {
+            assert!(
+                !should_ignore_watch_path(&root, &allowed),
+                "expected watcher to allow {:?}",
+                allowed
+            );
+        }
+    }
+
+    #[test]
+    fn watch_debouncer_coalesces_burst_events() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let debouncer = WatchDebouncer::new(Duration::from_millis(80));
+        let fires = Arc::new(AtomicUsize::new(0));
+
+        for _ in 0..10 {
+            let counter = Arc::clone(&fires);
+            debouncer.trigger(move || {
+                counter.fetch_add(1, Ordering::SeqCst);
+            });
+            std::thread::sleep(Duration::from_millis(10));
+        }
+
+        std::thread::sleep(Duration::from_millis(180));
+        assert_eq!(fires.load(Ordering::SeqCst), 1);
     }
 }

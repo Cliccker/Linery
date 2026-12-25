@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { confirm } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import {
@@ -669,7 +669,15 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
 
                       {SettingsSection ? (
                         isEnabled ? (
-                          <SettingsSection />
+                          <Suspense
+                            fallback={
+                              <div className="mt-3 pt-3 border-t border-[var(--border-hairline)] text-[12px] text-[var(--ink-secondary)]">
+                                正在加载插件设置…
+                              </div>
+                            }
+                          >
+                            <SettingsSection />
+                          </Suspense>
                         ) : (
                           <div className="mt-3 pt-3 border-t border-[var(--border-hairline)] text-[12px] text-[var(--ink-muted)]">
                             启用右上角开关后，即可配置该插件的详细选项。

@@ -1,11 +1,31 @@
+import { lazy } from 'react';
 import { Check, PanelRight, Plus, StickyNote } from 'lucide-react';
 import { api } from '../../lib/tauri';
 import { useAppStore } from '../../stores/useAppStore';
 import { IconButton } from '../../components/ui';
 import type { LineryPlugin, PluginRightSidebarControl } from '../types';
-import { FlomoSidebar } from './FlomoSidebar';
-import { FlomoPluginSettings } from './FlomoPluginSettings';
-import { FlomoComposerModal } from './FlomoComposerModal';
+
+const LazyFlomoSidebar = lazy(() =>
+  import('./FlomoSidebar').then((m) => ({ default: m.FlomoSidebar }))
+);
+const LazyFlomoPluginSettings = lazy(() =>
+  import('./FlomoPluginSettings').then((m) => ({ default: m.FlomoPluginSettings }))
+);
+const LazyFlomoComposerModal = lazy(() =>
+  import('./FlomoComposerModal').then((m) => ({ default: m.FlomoComposerModal }))
+);
+
+function FlomoRightSidebarSlot(props: { onInsertMarkdown: (md: string) => void }) {
+  const rightSidebarOpen = useAppStore((s) => s.rightSidebarOpen);
+  if (!rightSidebarOpen) return null;
+  return <LazyFlomoSidebar {...props} />;
+}
+
+function FlomoOverlayModalsSlot() {
+  const composerOpen = useAppStore((s) => s.flomoComposerOpen);
+  if (!composerOpen) return null;
+  return <LazyFlomoComposerModal />;
+}
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -106,9 +126,34 @@ export const flomoPlugin: LineryPlugin = {
   TopbarMenuItems: FlomoTopbarMenuItems,
   RightSidebarToggle: FlomoRightSidebarToggle,
   useRightSidebarControl: useFlomoRightSidebarControl,
-  RightSidebar: FlomoSidebar,
-  SettingsSection: FlomoPluginSettings,
-  OverlayModals: FlomoComposerModal,
+  RightSidebar: FlomoRightSidebarSlot,
+  SettingsSection: LazyFlomoPluginSettings,
+  OverlayModals: FlomoOverlayModalsSlot,
+  resolveInitialEnabled: async (settings) => {
+    const st = await api.flomoGetStats();
+    if (st.totalMemos > 0) return true;
+    const hasPriorConfig =
+      Boolean(settings['flomo_mcp_endpoint']) ||
+      Boolean(settings['flomo_oauth_client_id']) ||
+      Boolean(settings['flomo_mcp_fallback_days']);
+    if (!hasPriorConfig) return false;
+    const cfg = await api.flomoGetMcpConfig();
+    return cfg.hasToken;
+  },
+  handleKeyDown: (e) => {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.shiftKey && e.key.toLowerCase() === 'f') {
+      e.preventDefault();
+      useAppStore.getState().toggleRightSidebar();
+      return true;
+    }
+    return false;
+  },
+  onDisable: () => {
+    const state = useAppStore.getState();
+    state.setRightSidebarOpen(false);
+    state.setFlomoComposerOpen(false);
+  },
   getEditorContextMenuItems: ({ selectedText }) => {
     const trimmed = selectedText.trim();
     if (!trimmed) return [];

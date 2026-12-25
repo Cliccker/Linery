@@ -1,11 +1,17 @@
-import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
+import { Suspense, forwardRef, lazy, useImperativeHandle, useRef, useState } from 'react';
 import { useAppStore } from '../../stores/useAppStore';
 import { getEnabledPlugins } from '../../plugins/registry';
 import type { EditorContextMenuItem } from '../../plugins/types';
-import { WysiwygEditor, type EditorHandle } from './WysiwygEditor';
-import { SourceEditor } from './SourceEditor';
+import type { EditorHandle } from './types';
 import { EditorContextMenu } from './EditorContextMenu';
 import { TypographyAdjustOverlay } from './TypographyAdjustOverlay';
+
+const WysiwygEditor = lazy(() =>
+  import('./WysiwygEditor').then((m) => ({ default: m.WysiwygEditor }))
+);
+const SourceEditor = lazy(() =>
+  import('./SourceEditor').then((m) => ({ default: m.SourceEditor }))
+);
 
 export type { EditorHandle };
 
@@ -63,22 +69,24 @@ export const EditorContainer = forwardRef<EditorHandle>(function EditorContainer
       onContextMenu={handleContextMenu}
       className="relative flex-1 min-w-0 h-full overflow-hidden bg-[var(--bg-canvas)]"
     >
-      {mode === 'wysiwyg' ? (
-        <WysiwygEditor
-          ref={innerRef}
-          docKey={docKey}
-          initialMarkdown={markdown}
-          currentFilePath={currentFilePath}
-          onChange={(next) => updateMarkdown(next, true)}
-        />
-      ) : (
-        <SourceEditor
-          ref={innerRef}
-          docKey={docKey}
-          initialMarkdown={markdown}
-          onChange={(next) => updateMarkdown(next, true)}
-        />
-      )}
+      <Suspense fallback={<div className="h-full w-full bg-[var(--bg-canvas)]" />}>
+        {mode === 'wysiwyg' ? (
+          <WysiwygEditor
+            ref={innerRef}
+            docKey={docKey}
+            initialMarkdown={markdown}
+            currentFilePath={currentFilePath}
+            onChange={(next) => updateMarkdown(next, true)}
+          />
+        ) : (
+          <SourceEditor
+            ref={innerRef}
+            docKey={docKey}
+            initialMarkdown={markdown}
+            onChange={(next) => updateMarkdown(next, true)}
+          />
+        )}
+      </Suspense>
 
       <TypographyAdjustOverlay />
 

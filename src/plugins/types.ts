@@ -50,6 +50,10 @@ export interface LineryPlugin {
   }>;
   /** Hydrates plugin-owned lightweight settings from app_settings on startup. */
   hydrateSettings?: (settings: Record<string, string>) => void;
+  /** Optional first-run resolver when `plugin.<id>.enabled` has not been persisted yet. */
+  resolveInitialEnabled?: (settings: Record<string, string>) => Promise<boolean> | boolean;
+  /** Optional global keyboard shortcut handler invoked only when the plugin is enabled. */
+  handleKeyDown?: (e: KeyboardEvent) => boolean;
   /** Cleanup hook invoked when the user disables the plugin in Settings. */
   onDisable?: () => void;
   getEditorContextMenuItems?: (ctx: { selectedText: string }) => EditorContextMenuItem[];

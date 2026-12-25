@@ -5,13 +5,9 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import { CREPE_ZH_CN_FEATURE_CONFIGS } from '../../lib/editorLocale';
 import '@milkdown/crepe/theme/common/style.css';
 import '@milkdown/crepe/theme/frame.css';
+import type { EditorHandle } from './types';
 
-export interface EditorHandle {
-  insertMarkdown: (md: string) => void;
-  scrollToHeading: (text: string, line?: number) => void;
-  focus: () => void;
-  getSelectedText: () => string;
-}
+export type { EditorHandle };
 
 interface WysiwygEditorProps {
   initialMarkdown: string;

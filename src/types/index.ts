@@ -245,6 +245,12 @@ export interface UpdaterEnvInfo {
   canAutoUpdate: boolean;
 }
 
+export interface BootstrapPayload {
+  settings: Record<string, string>;
+  updaterEnv: UpdaterEnvInfo;
+  dbRecovered: boolean;
+}
+
 export interface UpdateCheckResult {
   available: boolean;
   currentVersion: string;

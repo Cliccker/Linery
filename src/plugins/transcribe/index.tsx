@@ -1,9 +1,26 @@
+import { lazy } from 'react';
 import { AudioLines } from 'lucide-react';
 import { api } from '../../lib/tauri';
 import type { LineryPlugin } from '../types';
-import { TranscribeModal } from './TranscribeModal';
-import { TranscribePluginSettings } from './TranscribePluginSettings';
 import { formatBytes, useTranscribeStore } from './useTranscribeStore';
+
+const LazyTranscribeModal = lazy(() =>
+  import('./TranscribeModal').then((m) => ({ default: m.TranscribeModal }))
+);
+const LazyTranscribePluginSettings = lazy(() =>
+  import('./TranscribePluginSettings').then((m) => ({ default: m.TranscribePluginSettings }))
+);
+
+function TranscribeOverlayModalsSlot(props: {
+  onInsertMarkdown?: (md: string) => void;
+  onCreateDocumentWithContent?: (title: string, md: string) => void;
+}) {
+  const modalOpen = useTranscribeStore((s) => s.modalOpen);
+  const downloading = useTranscribeStore((s) => s.downloading);
+  const transcribing = useTranscribeStore((s) => s.transcribing);
+  if (!modalOpen && !downloading && !transcribing) return null;
+  return <LazyTranscribeModal {...props} />;
+}
 
 function TranscribeTopbarMenuItems({ onCloseMenu }: { onCloseMenu: () => void }) {
   const transcribing = useTranscribeStore((s) => s.transcribing);
@@ -60,8 +77,8 @@ export const transcribePlugin: LineryPlugin = {
   Icon: AudioLines,
   TopbarMenuItems: TranscribeTopbarMenuItems,
   TopbarBusyDot: TranscribeBusyDot,
-  SettingsSection: TranscribePluginSettings,
-  OverlayModals: TranscribeModal,
+  SettingsSection: LazyTranscribePluginSettings,
+  OverlayModals: TranscribeOverlayModalsSlot,
   onDisable: () => {
     useTranscribeStore.getState().setModalOpen(false);
     api.asrCancelDownload().catch(() => {});

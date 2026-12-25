@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { confirm, open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog';
 import {
   clampEditorLineHeight,
@@ -18,15 +19,26 @@ import { APP_NAME } from './lib/appInfo';
 import { Topbar } from './components/Topbar';
 import { LeftSidebar } from './components/Sidebar/LeftSidebar';
 import { EditorContainer, type EditorHandle } from './components/Editor/EditorContainer';
-import { ExportDialog } from './components/Export/ExportDialog';
-import { SettingsModal } from './components/Settings/SettingsModal';
-import { UpdateDialog } from './components/Update/UpdateDialog';
-import { UnsavedDraftDialog } from './components/UnsavedDraftDialog';
-import { QuickSwitcher } from './components/QuickSwitcher';
 import { StatusBar } from './components/StatusBar';
 import { Button, IconButton } from './components/ui';
 import { BUILTIN_PLUGINS, getEnabledPlugins } from './plugins/registry';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
+
+const ExportDialog = lazy(() =>
+  import('./components/Export/ExportDialog').then((m) => ({ default: m.ExportDialog }))
+);
+const SettingsModal = lazy(() =>
+  import('./components/Settings/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
+const UpdateDialog = lazy(() =>
+  import('./components/Update/UpdateDialog').then((m) => ({ default: m.UpdateDialog }))
+);
+const UnsavedDraftDialog = lazy(() =>
+  import('./components/UnsavedDraftDialog').then((m) => ({ default: m.UnsavedDraftDialog }))
+);
+const QuickSwitcher = lazy(() =>
+  import('./components/QuickSwitcher').then((m) => ({ default: m.QuickSwitcher }))
+);
 
 export default function App() {
   const workspace = useAppStore((s) => s.workspace);
@@ -40,6 +52,10 @@ export default function App() {
   const typographyDraft = useAppStore((s) => s.typographyDraft);
   const enabledPlugins = useAppStore((s) => s.enabledPlugins);
   const externalConflict = useAppStore((s) => s.externalConflict);
+  const exportModalOpen = useAppStore((s) => s.exportModalOpen);
+  const settingsModalOpen = useAppStore((s) => s.settingsModalOpen);
+  const updateModalOpen = useAppStore((s) => s.updateModalOpen);
+  const quickSwitcherOpen = useAppStore((s) => s.quickSwitcherOpen);
   const toast = useAppStore((s) => s.toast);
 
   const setWorkspace = useAppStore((s) => s.setWorkspace);
@@ -54,7 +70,6 @@ export default function App() {
   const hydratePlugins = useAppStore((s) => s.hydratePlugins);
   const toggleMode = useAppStore((s) => s.toggleMode);
   const toggleLeftSidebar = useAppStore((s) => s.toggleLeftSidebar);
-  const toggleRightSidebar = useAppStore((s) => s.toggleRightSidebar);
   const toggleFocusMode = useAppStore((s) => s.toggleFocusMode);
   const setFocusMode = useAppStore((s) => s.setFocusMode);
   const setExportModalOpen = useAppStore((s) => s.setExportModalOpen);
@@ -92,10 +107,22 @@ export default function App() {
     resolver?.(choice);
   }, []);
 
-  const refreshWorkspace = useCallback(
+  const openWorkspace = useCallback(
     async (rootPath: string) => {
       try {
         const snap = await api.openWorkspace(rootPath);
+        setWorkspace(snap);
+      } catch (err) {
+        showToast(extractErrorMessage(err), 'error');
+      }
+    },
+    [setWorkspace, showToast]
+  );
+
+  const refreshWorkspace = useCallback(
+    async (rootPath: string) => {
+      try {
+        const snap = await api.refreshWorkspace(rootPath);
         setWorkspace(snap);
       } catch (err) {
         showToast(extractErrorMessage(err), 'error');
@@ -270,8 +297,8 @@ export default function App() {
       multiple: false,
     });
     if (!picked || typeof picked !== 'string') return;
-    await refreshWorkspace(picked);
-  }, [refreshWorkspace]);
+    await openWorkspace(picked);
+  }, [openWorkspace]);
 
   const handleSelectFile = useCallback(
     async (path: string) => {
@@ -398,31 +425,52 @@ export default function App() {
     [loadDocument, refreshWorkspace, showToast, workspace]
   );
 
-  // Hydrate unified settings, plugin enabled states, and last workspace on startup
+  // Reveal window once the first frame paints (paired with visible: false in tauri.conf.json)
+  useEffect(() => {
+    let shown = false;
+    const revealWindow = () => {
+      if (shown) return;
+      shown = true;
+      try {
+        getCurrentWindow().show().catch(() => {});
+      } catch {
+        // Ignore when running outside Tauri webview (e.g. browser preview)
+      }
+    };
+    const rafId = window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(revealWindow);
+    });
+    const fallbackTimer = window.setTimeout(revealWindow, 800);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(fallbackTimer);
+    };
+  }, []);
+
+  // Hydrate unified settings, updater env, plugin enabled states, and last workspace via single bootstrap IPC
   useEffect(() => {
     let startupUpdateTimer: number | null = null;
     let disposed = false;
 
     api
-      .updaterGetEnv()
-      .then((env) => {
-        if (!disposed) setUpdaterEnv(env);
-      })
-      .catch(() => {});
-
-    api
-      .getSettings()
-      .then(async (settings) => {
+      .bootstrap()
+      .then(async ({ settings, updaterEnv, dbRecovered }) => {
         if (disposed) return;
+        setUpdaterEnv(updaterEnv);
+        if (dbRecovered) {
+          showToast('检测到本地配置库异常，已自动备份并重建', 'info');
+        }
         if (settings.last_workspace) {
-          refreshWorkspace(settings.last_workspace);
+          openWorkspace(settings.last_workspace);
         }
 
         // Hydrate unified app preferences
         const prefPatch: Partial<typeof preferences> = {};
         if (settings['pref.defaultMode'] === 'source' || settings['pref.defaultMode'] === 'wysiwyg') {
           prefPatch.defaultMode = settings['pref.defaultMode'];
-          setMode(settings['pref.defaultMode']);
+          if (useAppStore.getState().mode !== settings['pref.defaultMode']) {
+            setMode(settings['pref.defaultMode']);
+          }
         }
         if (settings['pref.autoSaveEnabled'] !== undefined) {
           prefPatch.autoSaveEnabled = settings['pref.autoSaveEnabled'] !== 'false';
@@ -465,21 +513,20 @@ export default function App() {
           setPreferences(prefPatch);
         }
 
-        // Hydrate plugin enabled states (with smooth migration for existing flomo users)
+        // Hydrate plugin enabled states via generic plugin abstraction
         const pluginMap: Record<string, boolean> = {};
         for (const p of BUILTIN_PLUGINS) {
           p.hydrateSettings?.(settings);
           const key = `plugin.${p.id}.enabled`;
           if (settings[key] !== undefined) {
             pluginMap[p.id] = settings[key] === 'true';
-          } else if (p.id === 'flomo') {
+          } else if (p.resolveInitialEnabled) {
             try {
-              const [st, cfg] = await Promise.all([api.flomoGetStats(), api.flomoGetMcpConfig()]);
-              const hasExistingFlomo = st.totalMemos > 0 || cfg.hasToken;
-              pluginMap.flomo = hasExistingFlomo;
-              api.setSetting(key, String(hasExistingFlomo)).catch(() => {});
+              const resolved = await p.resolveInitialEnabled(settings);
+              pluginMap[p.id] = resolved;
+              api.setSetting(key, String(resolved)).catch(() => {});
             } catch {
-              pluginMap.flomo = p.defaultEnabled;
+              pluginMap[p.id] = p.defaultEnabled;
             }
           } else {
             pluginMap[p.id] = p.defaultEnabled;
@@ -506,7 +553,7 @@ export default function App() {
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [handleCheckUpdates, refreshWorkspace, setUpdaterEnv]);
+  }, [handleCheckUpdates, openWorkspace, setUpdaterEnv]);
 
   // Listen for external workspace filesystem events & window focus
   useEffect(() => {
@@ -614,11 +661,6 @@ export default function App() {
       } else if (mod && e.key === '\\') {
         e.preventDefault();
         toggleLeftSidebar();
-      } else if (mod && e.shiftKey && e.key.toLowerCase() === 'f') {
-        if (useAppStore.getState().enabledPlugins.flomo) {
-          e.preventDefault();
-          toggleRightSidebar();
-        }
       } else if (mod && e.key.toLowerCase() === 'e') {
         e.preventDefault();
         setExportModalOpen(true);
@@ -631,6 +673,13 @@ export default function App() {
           cancelTypographyAdjust();
         } else if (useAppStore.getState().focusMode) {
           setFocusMode(false);
+        }
+      } else {
+        const enabled = getEnabledPlugins(useAppStore.getState().enabledPlugins);
+        for (const plugin of enabled) {
+          if (plugin.handleKeyDown?.(e)) {
+            break;
+          }
         }
       }
     };
@@ -649,7 +698,6 @@ export default function App() {
     toggleFocusMode,
     toggleLeftSidebar,
     toggleMode,
-    toggleRightSidebar,
   ]);
 
   // Update window title subtly
@@ -741,51 +789,66 @@ export default function App() {
 
         <EditorContainer ref={editorRef} />
 
-        {activePlugins.map((plugin) => {
-          const RightSidebar = plugin.RightSidebar;
-          return RightSidebar ? (
-            <RightSidebar
-              key={plugin.id}
-              onInsertMarkdown={(md) => editorRef.current?.insertMarkdown(md)}
-            />
-          ) : null;
-        })}
+        <Suspense fallback={null}>
+          {activePlugins.map((plugin) => {
+            const RightSidebar = plugin.RightSidebar;
+            return RightSidebar ? (
+              <RightSidebar
+                key={plugin.id}
+                onInsertMarkdown={(md) => editorRef.current?.insertMarkdown(md)}
+              />
+            ) : null;
+          })}
+        </Suspense>
       </div>
 
       <StatusBar />
 
       {/* Enabled Plugin Focus Mode Widgets */}
-      {focusMode &&
-        activePlugins.map((plugin) => {
-          const FocusWidgets = plugin.FocusWidgets;
-          return FocusWidgets ? <FocusWidgets key={plugin.id} /> : null;
-        })}
+      {focusMode && (
+        <Suspense fallback={null}>
+          {activePlugins.map((plugin) => {
+            const FocusWidgets = plugin.FocusWidgets;
+            return FocusWidgets ? <FocusWidgets key={plugin.id} /> : null;
+          })}
+        </Suspense>
+      )}
 
-      {/* Core Modals */}
-      <ExportDialog />
-      <SettingsModal onCheckUpdates={() => handleCheckUpdates('manual')} />
-      <UpdateDialog
-        onManualRecheck={() => handleCheckUpdates('manual')}
-        onSaveBeforeUpdate={() => handleSave()}
-      />
-      <UnsavedDraftDialog
-        open={unsavedDraftFileName !== null}
-        fileName={unsavedDraftFileName ?? currentFileName}
-        onResolve={resolveUnsavedDraftPrompt}
-      />
-      <QuickSwitcher onSelectFile={handleSelectFile} />
+      {/* Core Modals (lazily loaded & mounted only when open) */}
+      <Suspense fallback={null}>
+        {exportModalOpen && <ExportDialog />}
+        {settingsModalOpen && (
+          <SettingsModal onCheckUpdates={() => handleCheckUpdates('manual')} />
+        )}
+        {updateModalOpen && (
+          <UpdateDialog
+            onManualRecheck={() => handleCheckUpdates('manual')}
+            onSaveBeforeUpdate={() => handleSave()}
+          />
+        )}
+        {unsavedDraftFileName !== null && (
+          <UnsavedDraftDialog
+            open
+            fileName={unsavedDraftFileName}
+            onResolve={resolveUnsavedDraftPrompt}
+          />
+        )}
+        {quickSwitcherOpen && <QuickSwitcher onSelectFile={handleSelectFile} />}
+      </Suspense>
 
       {/* Enabled Plugin Modals */}
-      {activePlugins.map((plugin) => {
-        const OverlayModals = plugin.OverlayModals;
-        return OverlayModals ? (
-          <OverlayModals
-            key={plugin.id}
-            onInsertMarkdown={(md) => editorRef.current?.insertMarkdown(md)}
-            onCreateDocumentWithContent={handleCreateDocumentWithContent}
-          />
-        ) : null;
-      })}
+      <Suspense fallback={null}>
+        {activePlugins.map((plugin) => {
+          const OverlayModals = plugin.OverlayModals;
+          return OverlayModals ? (
+            <OverlayModals
+              key={plugin.id}
+              onInsertMarkdown={(md) => editorRef.current?.insertMarkdown(md)}
+              onCreateDocumentWithContent={handleCreateDocumentWithContent}
+            />
+          ) : null;
+        })}
+      </Suspense>
 
       {/* Floating Toast (浮层统一光影 + 图标语义 + 可关闭) */}
       {toast && (
