@@ -28,6 +28,8 @@ export interface LineryPlugin {
   defaultEnabled: boolean;
   /** Optional icon component used in the compact plugin directory and detail header. */
   Icon?: ComponentType<{ className?: string }>;
+  /** Optional keyboard shortcuts displayed in Settings when the plugin is enabled. */
+  shortcuts?: Array<{ keys: string; desc: string }>;
   /** Renders menu items inside the Topbar "插件 ▾" categorical menu when enabled. */
   TopbarMenuItems?: ComponentType<{ onCloseMenu: () => void }>;
   /** Renders a subtle status dot inside the "插件 ▾" trigger when a background task is active. */

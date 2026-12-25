@@ -954,7 +954,7 @@ pub async fn install_pending_update(
                     downloaded_bytes: bytes.len() as u64,
                     total_bytes: Some(bytes.len() as u64),
                     percent: Some(100),
-                    message: "正在安装更新，请勿关闭程序…".to_string(),
+                    message: "正在安装更新，完成后将自动重启…".to_string(),
                 },
             );
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Hash, X } from 'lucide-react';
 import { useAppStore } from '../../stores/useAppStore';
 
@@ -60,11 +60,17 @@ export function FlomoNoteEditor({
   disabled = false,
 }: FlomoNoteEditorProps) {
   const allTags = useAppStore((s) => s.flomoTags);
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
 
   const [caretPos, setCaretPos] = useState(value.length);
   const [suggestIdx, setSuggestIdx] = useState(0);
+  const [popoverStyle, setPopoverStyle] = useState<{
+    left: number;
+    top?: number;
+    bottom?: number;
+  } | null>(null);
 
   const parsedTags = useMemo(() => extractInlineTags(value), [value]);
 
@@ -93,13 +99,51 @@ export function FlomoNoteEditor({
   }, [activeHashMatch?.query]);
 
   useEffect(() => {
-    if (autoFocus && textareaRef.current) {
+    if (!autoFocus) return;
+    const rafId = requestAnimationFrame(() => {
       const el = textareaRef.current;
+      if (!el) return;
       el.focus();
-      el.setSelectionRange(el.value.length, el.value.length);
-      setCaretPos(el.value.length);
-    }
+      const len = el.value.length;
+      el.setSelectionRange(len, len);
+      setCaretPos(len);
+    });
+    return () => cancelAnimationFrame(rafId);
   }, [autoFocus]);
+
+  useLayoutEffect(() => {
+    if (!activeHashMatch || suggestions.length === 0 || !wrapperRef.current) {
+      setPopoverStyle(null);
+      return;
+    }
+    const updatePosition = () => {
+      const wrapper = wrapperRef.current;
+      if (!wrapper) return;
+      const rect = wrapper.getBoundingClientRect();
+      const viewportW = window.innerWidth;
+      const viewportH = window.innerHeight;
+      const estimatedHeight = Math.min(180, suggestions.length * 28 + 32);
+      const spaceBelow = viewportH - rect.bottom - 8;
+      const spaceAbove = rect.top - 8;
+      const left = Math.max(8, Math.min(rect.left + 8, viewportW - 268));
+
+      // Prefer opening downward to avoid clipping in dialog headers or top sidebar cards;
+      // flip upward only when near the bottom viewport edge with more room above.
+      if (spaceBelow < estimatedHeight && spaceAbove > spaceBelow) {
+        setPopoverStyle({ left, bottom: viewportH - rect.top + 4 });
+      } else {
+        setPopoverStyle({ left, top: rect.bottom + 4 });
+      }
+    };
+
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [activeHashMatch, suggestions.length]);
 
   const syncScroll = () => {
     if (textareaRef.current && backdropRef.current) {
@@ -149,7 +193,7 @@ export function FlomoNoteEditor({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="ln-input-wrap relative !bg-[var(--bg-canvas)]">
+      <div ref={wrapperRef} className="ln-input-wrap relative !bg-[var(--bg-canvas)]">
         {/* Highlight backdrop layer */}
         <div
           ref={backdropRef}
@@ -170,6 +214,7 @@ export function FlomoNoteEditor({
         {/* Transparent interactive textarea aligned pixel-for-pixel */}
         <textarea
           ref={textareaRef}
+          aria-label="flomo 卡片正文"
           value={value}
           disabled={disabled}
           rows={minRows}
@@ -216,9 +261,12 @@ export function FlomoNoteEditor({
         />
 
         {/* `#` tag autocomplete popover */}
-        {suggestions.length > 0 && activeHashMatch && (
-          <div className="ln-menu absolute left-2 bottom-full mb-1 z-30 min-w-[180px] max-w-[260px] p-1">
-            <div className="px-2 py-0.5 text-[10.5px] text-[var(--ink-muted)]">
+        {suggestions.length > 0 && activeHashMatch && popoverStyle && (
+          <div
+            style={popoverStyle}
+            className="ln-menu fixed z-50 min-w-[180px] max-w-[260px] max-h-[180px] overflow-y-auto ln-scroll p-1"
+          >
+            <div className="px-2 py-0.5 text-[10.5px] text-[var(--ink-secondary)]">
               选择标签（Tab / Enter）
             </div>
             {suggestions.map((item, idx) => (
@@ -236,7 +284,7 @@ export function FlomoNoteEditor({
                 }`}
               >
                 <span className="truncate">#{item.tag}</span>
-                <span className="text-[10.5px] text-[var(--ink-muted)] tabular-nums">
+                <span className="text-[10.5px] text-[var(--ink-secondary)] tabular-nums">
                   {item.count}
                 </span>
               </button>
@@ -258,6 +306,7 @@ export function FlomoNoteEditor({
               type="button"
               onClick={() => removeTag(tg)}
               title={`移除 #${tg}`}
+              aria-label={`移除标签 ${tg}`}
               className="hover:opacity-75"
             >
               <X className="w-2.5 h-2.5" />
@@ -273,7 +322,7 @@ export function FlomoNoteEditor({
               type="button"
               onClick={() => appendQuickTag(t.tag)}
               title={`添加 #${t.tag}`}
-              className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] border border-dashed border-[var(--border-strong)] text-[var(--ink-muted)] hover:text-[var(--accent)] hover:border-[var(--accent)] transition-colors"
+              className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] border border-dashed border-[var(--border-strong)] text-[var(--ink-secondary)] hover:text-[var(--accent)] hover:border-[var(--accent)] transition-colors"
             >
               <span>+ #{t.tag}</span>
             </button>

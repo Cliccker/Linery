@@ -219,13 +219,13 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
               flomo 卡片
             </span>
             {stats && (
-              <span className="text-[11px] tabular-nums text-[var(--ink-muted)]">
+              <span className="text-[11px] tabular-nums text-[var(--ink-secondary)]">
                 {stats.totalMemos} 条
               </span>
             )}
           </div>
           {stats?.lastSyncedAt && (
-            <div className="text-[10.5px] text-[var(--ink-muted)] tabular-nums truncate">
+            <div className="text-[10.5px] text-[var(--ink-secondary)] tabular-nums truncate">
               上次同步：{stats.lastSyncedAt}
             </div>
           )}
@@ -279,6 +279,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
           <Search className="w-3.5 h-3.5 text-[var(--ink-muted)] shrink-0" />
           <input
             type="search"
+            aria-label="搜索 flomo 卡片"
             value={search}
             onChange={(e) => setFlomoSearch(e.target.value)}
             placeholder="搜索卡片内容或标签…"
@@ -320,7 +321,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
                 >
                   <Hash className="w-2.5 h-2.5 text-[var(--ink-muted)]" />
                   <span>{t.tag}</span>
-                  <span className="text-[10px] text-[var(--ink-muted)] tabular-nums ml-0.5">
+                  <span className="text-[10px] text-[var(--ink-secondary)] tabular-nums ml-0.5">
                     {t.count}
                   </span>
                 </button>
@@ -341,7 +342,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
                 className="ln-card-interactive group rounded-lg p-3"
               >
                 <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <time className="text-[11px] text-[var(--ink-muted)] tabular-nums">
+                  <time className="text-[11px] text-[var(--ink-secondary)] tabular-nums">
                     {memo.createdAt}
                   </time>
 
@@ -424,7 +425,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
                       disabled={savingEdit}
                     />
                     {!memo.flomoSlug && (
-                      <p className="mt-1.5 text-[11px] text-[var(--ink-muted)]">
+                      <p className="mt-1.5 text-[11px] text-[var(--ink-secondary)]">
                         该卡片未关联云端，保存仅更新本地内容。
                       </p>
                     )}

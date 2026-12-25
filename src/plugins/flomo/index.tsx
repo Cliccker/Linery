@@ -62,7 +62,7 @@ function FlomoTopbarMenuItems({ onCloseMenu }: { onCloseMenu: () => void }) {
           {rightSidebarOpen && (
             <Check className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
           )}
-          <span className="text-[11px] text-[var(--ink-muted)] font-mono">Ctrl+⇧+F</span>
+          <span className="text-[11px] text-[var(--ink-secondary)] font-mono">Ctrl+⇧+F</span>
         </span>
       </button>
       <button
@@ -102,6 +102,7 @@ export const flomoPlugin: LineryPlugin = {
   version: '0.2.0',
   defaultEnabled: false,
   Icon: StickyNote,
+  shortcuts: [{ keys: 'Ctrl / Cmd + Shift + F', desc: '切换 flomo 侧栏' }],
   TopbarMenuItems: FlomoTopbarMenuItems,
   RightSidebarToggle: FlomoRightSidebarToggle,
   useRightSidebarControl: useFlomoRightSidebarControl,

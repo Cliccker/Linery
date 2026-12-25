@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { confirm } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import {
@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../../stores/useAppStore';
 import { api, extractErrorMessage } from '../../lib/tauri';
-import { BUILTIN_PLUGINS } from '../../plugins/registry';
+import { BUILTIN_PLUGINS, getEnabledPlugins } from '../../plugins/registry';
 import type { LineryPlugin, PluginLocalDataInfo } from '../../plugins/types';
 import {
   APP_AUTHOR,
@@ -90,7 +90,6 @@ const SHORTCUTS = [
   { keys: 'Ctrl / Cmd + \\', desc: '切换左侧栏（文档 / 大纲）' },
   { keys: 'Ctrl / Cmd + E', desc: '导出文档' },
   { keys: 'Ctrl / Cmd + Shift + J', desc: '切换专注模式（Esc 退出）' },
-  { keys: 'Ctrl / Cmd + Shift + F', desc: '切换 flomo 侧栏（启用插件时）' },
 ];
 
 interface SettingsModalProps {
@@ -118,6 +117,8 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const disableDialogRef = useRef<HTMLDialogElement | null>(null);
   const lastDetectedPandocPathRef = useRef<string | null>(null);
+  const defaultModeId = useId();
+  const autoSaveDelayId = useId();
   const pluginDataLoadedRef = useRef(false);
   const [pandocEnv, setPandocEnv] = useState<PandocEnvInfo | null>(null);
   const [pluginDataMap, setPluginDataMap] = useState<Record<string, PluginLocalDataInfo>>({});
@@ -424,12 +425,15 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
 
                   <div className="flex items-center justify-between gap-4">
                     <div>
-                      <div className="text-[var(--ink-primary)]">默认启动编辑模式</div>
+                      <label htmlFor={defaultModeId} className="text-[var(--ink-primary)] block">
+                        默认启动编辑模式
+                      </label>
                       <div className="text-[11.5px] text-[var(--ink-secondary)]">
                         写作中可随时按 Ctrl + / 切换
                       </div>
                     </div>
                     <select
+                      id={defaultModeId}
                       value={preferences.defaultMode}
                       onChange={(e) =>
                         updatePref('defaultMode', e.target.value as 'wysiwyg' | 'source')
@@ -457,10 +461,14 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
 
                   {preferences.autoSaveEnabled && (
                     <div className="flex items-center justify-between gap-4">
-                      <div className="text-[var(--ink-secondary)] text-[12.5px]">
+                      <label
+                        htmlFor={autoSaveDelayId}
+                        className="text-[var(--ink-secondary)] text-[12.5px]"
+                      >
                         自动保存延迟
-                      </div>
+                      </label>
                       <select
+                        id={autoSaveDelayId}
                         value={preferences.autoSaveDelayMs}
                         onChange={(e) => updatePref('autoSaveDelayMs', Number(e.target.value))}
                         className="ln-select px-2.5 py-1.5 text-[12.5px] tabular-nums"
@@ -800,9 +808,12 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                   </p>
                 </div>
                 <div className="rounded-lg border border-[var(--border-hairline)] overflow-hidden">
-                  {SHORTCUTS.map((row, idx) => (
+                  {[
+                    ...SHORTCUTS,
+                    ...getEnabledPlugins(enabledPlugins).flatMap((p) => p.shortcuts ?? []),
+                  ].map((row, idx) => (
                     <div
-                      key={row.keys}
+                      key={`${row.keys}-${row.desc}`}
                       className={`flex items-center justify-between px-3 py-2 text-[12.5px] ${
                         idx % 2 === 0 ? 'bg-[var(--bg-canvas)]' : 'bg-[var(--bg-sidebar)]'
                       }`}
@@ -906,7 +917,7 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                   <div className="flex items-center justify-between gap-4 px-4 py-3">
                     <div>
                       <div className="text-[var(--ink-secondary)]">开源协议</div>
-                      <div className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+                      <div className="text-[11px] text-[var(--ink-secondary)] mt-0.5">
                         Copyright (c) 2026 Linery Contributors
                       </div>
                     </div>
@@ -932,9 +943,6 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
         {...({ closedby: 'any' } as Record<string, string>)}
         aria-labelledby="disable-plugin-dialog-title"
         onClose={() => setPendingDisable(null)}
-        onClick={(e) => {
-          if (e.target === disableDialogRef.current) setPendingDisable(null);
-        }}
         className="ln-dialog !max-w-[min(430px,92vw)]"
       >
         {pendingDisable && (

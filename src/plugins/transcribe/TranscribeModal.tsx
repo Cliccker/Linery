@@ -54,7 +54,7 @@ const SCENE_OPTIONS: { value: AsrScenePreset; label: string; hint: string }[] = 
   {
     value: 'live',
     label: '现场演出',
-    hint: '已启用 95Hz 低频滤波、动态人声增强（抑掌声提轻声）与防场噪误切分',
+    hint: '适用于演出、演讲等现场录音，可减弱掌声与环境底噪并突出人声',
   },
   {
     value: 'noisy',
@@ -186,7 +186,7 @@ export function TranscribeModal({
         customMirrorPrefix: config.customMirrorPrefix || null,
       });
       await refreshStatus();
-      showToast('本地语音模型与推理引擎已就绪', 'success');
+      showToast('语音识别包已就绪', 'success');
     } catch (err) {
       setErrorMsg(extractErrorMessage(err));
     } finally {
@@ -288,9 +288,6 @@ export function TranscribeModal({
         if (isBusy) e.preventDefault();
       }}
       onClose={() => setModalOpen(false)}
-      onClick={(e) => {
-        if (!isBusy && e.target === dialogRef.current) setModalOpen(false);
-      }}
       className="ln-dialog !max-w-[min(660px,94vw)] !max-h-[86vh]"
     >
       {/* Header */}
@@ -396,7 +393,7 @@ export function TranscribeModal({
                   ? selectedFilePath.replace(/\\/g, '/').split('/').pop()
                   : '尚未选择音视频文件'}
               </div>
-              <div className="text-[11.5px] text-[var(--ink-muted)] truncate">
+              <div className="text-[11.5px] text-[var(--ink-secondary)] truncate">
                 {selectedFilePath || '支持 MP4 / MOV / MKV / MP3 / M4A / WAV / FLAC / OGG'}
               </div>
             </div>
@@ -486,7 +483,7 @@ export function TranscribeModal({
           )}
         </div>
 
-        <p className="text-[11.5px] text-[var(--ink-muted)] leading-relaxed -mt-1">
+        <p className="text-[11.5px] text-[var(--ink-secondary)] leading-relaxed -mt-1">
           {SCENE_OPTIONS.find((opt) => opt.value === scene)?.hint}
           {language === 'auto' ? '；若主语种明确（如中文），手动指定语种可减少短句误判。' : '。'}
         </p>
@@ -519,7 +516,7 @@ export function TranscribeModal({
         {/* Result Preview / Editor */}
         {(transcribing || resultMarkdown || lastStats) && (
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-[12px] text-[var(--ink-muted)] tabular-nums">
+            <div className="flex items-center justify-between text-[12px] text-[var(--ink-secondary)] tabular-nums">
               <span>{transcribing ? '实时识别预览' : '转写结果（可直接微调）'}</span>
               {lastStats && !transcribing && (
                 <span>
@@ -529,6 +526,7 @@ export function TranscribeModal({
               )}
             </div>
             <textarea
+              aria-label="转写结果文本"
               value={livePreviewText}
               readOnly={transcribing}
               onChange={(e) => setResultMarkdown(e.target.value)}

@@ -626,6 +626,7 @@ export default function App() {
         e.preventDefault();
         toggleFocusMode();
       } else if (e.key === 'Escape') {
+        if (e.defaultPrevented || document.querySelector('dialog[open]')) return;
         if (useAppStore.getState().typographyAdjusting) {
           cancelTypographyAdjust();
         } else if (useAppStore.getState().focusMode) {
@@ -713,7 +714,7 @@ export default function App() {
               size="xs"
               onClick={() => handleSave({ force: true })}
             >
-              {externalConflict.kind === 'deleted' ? '重新保存文档' : '覆盖外部文件'}
+              {externalConflict.kind === 'deleted' ? '重新保存文档' : '覆盖外部文档'}
             </Button>
             <Button
               variant="default"

@@ -81,7 +81,7 @@ export function TypographyAdjustOverlay() {
             <span className="text-[13px] font-semibold text-[var(--ink-primary)]">
               调节行距与页宽
             </span>
-            <span className="text-[11.5px] text-[var(--ink-muted)] truncate">
+            <span className="text-[11.5px] text-[var(--ink-secondary)] truncate">
               拖动滑块实时预览
             </span>
           </div>

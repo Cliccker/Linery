@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import {
@@ -20,6 +20,7 @@ export function FlomoPluginSettings() {
   const setFlomoStats = useAppStore((s) => s.setFlomoStats);
   const showToast = useAppStore((s) => s.showToast);
 
+  const tokenInputId = useId();
   const [endpoint, setEndpoint] = useState('https://flomoapp.com/mcp');
   const [token, setToken] = useState('');
   const [hasToken, setHasToken] = useState(false);
@@ -187,9 +188,9 @@ export function FlomoPluginSettings() {
       {/* Token / OAuth */}
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between">
-          <span className="text-[12px] text-[var(--ink-secondary)]">
+          <label htmlFor={tokenInputId} className="text-[12px] text-[var(--ink-secondary)]">
             访问凭证（授权或 Token）
-          </span>
+          </label>
           {hasToken && (
             <span className="text-[11px] text-[var(--sage)] inline-flex items-center gap-1">
               <CheckCircle2 className="w-3 h-3" /> 已保存凭证
@@ -197,6 +198,7 @@ export function FlomoPluginSettings() {
           )}
         </div>
         <input
+          id={tokenInputId}
           type="password"
           value={token}
           onChange={(e) => setToken(e.target.value)}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { save } from '@tauri-apps/plugin-dialog';
 import { openPath, revealItemInDir } from '@tauri-apps/plugin-opener';
 import {
@@ -35,6 +35,7 @@ export function ExportDialog() {
   const showToast = useAppStore((s) => s.showToast);
 
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const pdfEngineId = useId();
   const [env, setEnv] = useState<PandocEnvInfo | null>(null);
   const [format, setFormat] = useState<string>(preferences.pandocDefaultFormat);
   const [toc, setToc] = useState(preferences.pandocDefaultToc);
@@ -212,8 +213,11 @@ export function ExportDialog() {
           <div className="p-3 rounded-lg bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] text-[12.5px]">
             {env && env.pdfEngines.length > 0 ? (
               <div className="flex items-center justify-between gap-3">
-                <span className="text-[var(--ink-secondary)]">本地 PDF 引擎</span>
+                <label htmlFor={pdfEngineId} className="text-[var(--ink-secondary)]">
+                  本地 PDF 引擎
+                </label>
                 <select
+                  id={pdfEngineId}
                   disabled={exporting}
                   value={pdfEngine}
                   onChange={(e) => setPdfEngine(e.target.value)}

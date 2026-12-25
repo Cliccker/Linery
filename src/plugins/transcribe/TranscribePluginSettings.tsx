@@ -94,7 +94,7 @@ export function TranscribePluginSettings() {
               </>
             )}
           </div>
-          <p className="text-[11.5px] text-[var(--ink-muted)] mt-0.5">
+          <p className="text-[11.5px] text-[var(--ink-secondary)] mt-0.5">
             下载后即可在本机离线转写音视频（约 260 MB），本地数据可在下方统一清理。
           </p>
         </div>

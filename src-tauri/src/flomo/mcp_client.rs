@@ -267,11 +267,14 @@ impl McpStreamableClient {
 
         if status.as_u16() == 401 || status.as_u16() == 403 {
             let detail = resp.text().await.unwrap_or_default();
-            return Err(AppError::McpAuth(format!(
-                "授权验证失败（HTTP {}）：请检查 Token 或重新通过浏览器授权。{}",
+            tracing::warn!(
+                "flomo auth verification failed (HTTP {}): {}",
                 status.as_u16(),
                 detail.chars().take(200).collect::<String>()
-            )));
+            );
+            return Err(AppError::McpAuth(
+                "flomo 登录状态已失效，请重新授权或检查访问凭证".to_string(),
+            ));
         }
 
         if let Some(sid) = resp
@@ -291,22 +294,26 @@ impl McpStreamableClient {
 
         let text = resp.text().await?;
         if !status.is_success() {
-            return Err(AppError::McpProtocol(format!(
-                "MCP 服务返回错误 HTTP {}: {}",
+            tracing::warn!(
+                "flomo service returned error HTTP {}: {}",
                 status.as_u16(),
                 text.chars().take(300).collect::<String>()
-            )));
+            );
+            return Err(AppError::McpProtocol(
+                "无法连接 flomo 服务，请检查网络或服务地址后重试".to_string(),
+            ));
         }
 
         let rpc_value = if content_type.contains("text/event-stream") || text.starts_with("event:") || text.starts_with("data:") {
             parse_sse_jsonrpc(&text, id)?
         } else {
             serde_json::from_str::<Value>(&text).map_err(|e| {
-                AppError::McpProtocol(format!(
-                    "解析同步服务响应失败：{}（响应片段：{}）",
+                tracing::warn!(
+                    "failed to parse flomo service response: {} (snippet: {})",
                     e,
                     text.chars().take(200).collect::<String>()
-                ))
+                );
+                AppError::McpProtocol("flomo 服务返回了无法识别的数据，请稍后重试".to_string())
             })?
         };
 
@@ -315,7 +322,10 @@ impl McpStreamableClient {
                 .get("message")
                 .and_then(|v| v.as_str())
                 .unwrap_or("未知服务错误");
-            return Err(AppError::McpProtocol(format!("服务返回错误：{}", msg)));
+            tracing::warn!("flomo service JSON-RPC error: {}", msg);
+            return Err(AppError::McpProtocol(
+                "flomo 服务暂时无法处理当前请求，请稍后重试".to_string(),
+            ));
         }
 
         rpc_value.get("result").cloned().ok_or_else(|| {
@@ -361,8 +371,10 @@ pub async fn run_oauth_pkce_flow(
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
         .build()?;
-    let base_url = Url::parse(endpoint)
-        .map_err(|e| AppError::InvalidInput(format!("无效的 MCP 地址: {}", e)))?;
+    let base_url = Url::parse(endpoint).map_err(|e| {
+        tracing::warn!("invalid flomo service URL: {}", e);
+        AppError::InvalidInput("flomo 服务地址格式无效，请检查后重试".to_string())
+    })?;
     let origin = format!(
         "{}://{}{}",
         base_url.scheme(),
@@ -394,18 +406,27 @@ pub async fn run_oauth_pkce_flow(
         .send()
         .await?
         .error_for_status()
-        .map_err(|e| AppError::McpAuth(format!("OAuth 元数据发现失败: {}", e)))?
+        .map_err(|e| {
+            tracing::warn!("flomo OAuth metadata discovery failed: {}", e);
+            AppError::McpAuth("无法连接 flomo 服务，请检查网络或服务地址后重试".to_string())
+        })?
         .json()
         .await?;
 
     let auth_endpoint = as_meta
         .get("authorization_endpoint")
         .and_then(|v| v.as_str())
-        .ok_or_else(|| AppError::McpAuth("OAuth 元数据缺少 authorization_endpoint".to_string()))?;
+        .ok_or_else(|| {
+            tracing::warn!("flomo OAuth metadata missing authorization_endpoint");
+            AppError::McpAuth("flomo 授权服务配置异常，请稍后重试或改用访问凭证连接".to_string())
+        })?;
     let token_endpoint = as_meta
         .get("token_endpoint")
         .and_then(|v| v.as_str())
-        .ok_or_else(|| AppError::McpAuth("OAuth 元数据缺少 token_endpoint".to_string()))?;
+        .ok_or_else(|| {
+            tracing::warn!("flomo OAuth metadata missing token_endpoint");
+            AppError::McpAuth("flomo 授权服务配置异常，请稍后重试或改用访问凭证连接".to_string())
+        })?;
     let reg_endpoint = as_meta
         .get("registration_endpoint")
         .and_then(|v| v.as_str());
@@ -429,17 +450,26 @@ pub async fn run_oauth_pkce_flow(
             .send()
             .await?
             .error_for_status()
-            .map_err(|e| AppError::McpAuth(format!("OAuth 动态客户端注册失败: {}", e)))?
+            .map_err(|e| {
+                tracing::warn!("flomo OAuth dynamic client registration failed: {}", e);
+                AppError::McpAuth(
+                    "无法向 flomo 服务注册授权客户端，请稍后重试或改用访问凭证连接".to_string(),
+                )
+            })?
             .json()
             .await?;
         reg_resp
             .get("client_id")
             .and_then(|v| v.as_str())
-            .ok_or_else(|| AppError::McpAuth("动态客户端注册未返回 client_id".to_string()))?
+            .ok_or_else(|| {
+                tracing::warn!("flomo OAuth dynamic client registration missing client_id");
+                AppError::McpAuth("flomo 授权服务响应异常，请稍后重试或改用访问凭证连接".to_string())
+            })?
             .to_string()
     } else {
+        tracing::warn!("flomo OAuth server does not provide registration_endpoint");
         return Err(AppError::McpAuth(
-            "服务器未提供动态注册端点，请使用 flomo 后台的 Token 连接方式。".to_string(),
+            "当前 flomo 服务暂不支持浏览器快捷授权，请改用访问凭证连接".to_string(),
         ));
     };
 
@@ -454,8 +484,10 @@ pub async fn run_oauth_pkce_flow(
     rand::thread_rng().fill_bytes(&mut state_bytes);
     let state = URL_SAFE_NO_PAD.encode(state_bytes);
 
-    let mut authorize_url = Url::parse(auth_endpoint)
-        .map_err(|e| AppError::McpAuth(format!("无效的授权 URL: {}", e)))?;
+    let mut authorize_url = Url::parse(auth_endpoint).map_err(|e| {
+        tracing::warn!("invalid flomo authorization URL: {}", e);
+        AppError::McpAuth("flomo 授权地址格式异常，请稍后重试或改用访问凭证连接".to_string())
+    })?;
     authorize_url
         .query_pairs_mut()
         .append_pair("response_type", "code")
@@ -483,14 +515,20 @@ pub async fn run_oauth_pkce_flow(
         .send()
         .await?
         .error_for_status()
-        .map_err(|e| AppError::McpAuth(format!("OAuth Token 交换失败: {}", e)))?
+        .map_err(|e| {
+            tracing::warn!("flomo OAuth token exchange failed: {}", e);
+            AppError::McpAuth("flomo 授权凭证获取失败，请重新发起授权".to_string())
+        })?
         .json()
         .await?;
 
     let access_token = token_resp
         .get("access_token")
         .and_then(|v| v.as_str())
-        .ok_or_else(|| AppError::McpAuth("Token 响应缺少 access_token".to_string()))?
+        .ok_or_else(|| {
+            tracing::warn!("flomo OAuth token response missing access_token");
+            AppError::McpAuth("flomo 授权凭证无效，请重新发起授权".to_string())
+        })?
         .to_string();
 
     let refresh_token = token_resp
@@ -533,14 +571,20 @@ pub async fn refresh_oauth_token(
         .send()
         .await?
         .error_for_status()
-        .map_err(|e| AppError::McpAuth(format!("OAuth Token 刷新失败，请重新授权: {}", e)))?
+        .map_err(|e| {
+            tracing::warn!("flomo OAuth token refresh failed: {}", e);
+            AppError::McpAuth("flomo 登录状态已失效，请重新授权".to_string())
+        })?
         .json()
         .await?;
 
     let access_token = token_resp
         .get("access_token")
         .and_then(|v| v.as_str())
-        .ok_or_else(|| AppError::McpAuth("刷新响应缺少 access_token".to_string()))?
+        .ok_or_else(|| {
+            tracing::warn!("flomo OAuth refresh response missing access_token");
+            AppError::McpAuth("flomo 登录状态已失效，请重新授权".to_string())
+        })?
         .to_string();
 
     let next_refresh = token_resp
@@ -576,7 +620,7 @@ async fn wait_for_oauth_callback(
     let deadline = tokio::time::Instant::now() + timeout;
     let timeout_msg = || {
         AppError::McpAuth(format!(
-            "等待浏览器 OAuth 授权超时（{}秒）",
+            "等待浏览器授权超时（{} 秒），请重新发起授权",
             timeout.as_secs()
         ))
     };
@@ -620,13 +664,19 @@ async fn wait_for_oauth_callback(
         if let Some(err) = query_map.get("error") {
             let _ = stream.write_all(HTML_FAILURE.as_bytes()).await;
             let _ = stream.shutdown().await;
-            return Err(AppError::McpAuth(format!("OAuth 授权被拒绝: {}", err)));
+            tracing::warn!("flomo OAuth callback returned error: {}", err);
+            return Err(AppError::McpAuth(
+                "flomo 授权已取消，如需同步可重新发起授权".to_string(),
+            ));
         }
 
         if query_map.get("state").map(String::as_str) != Some(expected_state) {
             let _ = stream.write_all(HTML_FAILURE.as_bytes()).await;
             let _ = stream.shutdown().await;
-            return Err(AppError::McpAuth("OAuth state 校验不匹配".to_string()));
+            tracing::warn!("flomo OAuth callback state mismatch");
+            return Err(AppError::McpAuth(
+                "flomo 授权校验未通过，请重新发起授权".to_string(),
+            ));
         }
 
         let Some(code) = query_map
@@ -636,7 +686,10 @@ async fn wait_for_oauth_callback(
         else {
             let _ = stream.write_all(HTML_FAILURE.as_bytes()).await;
             let _ = stream.shutdown().await;
-            return Err(AppError::McpAuth("OAuth 回调缺少 code 参数".to_string()));
+            tracing::warn!("flomo OAuth callback missing authorization code");
+            return Err(AppError::McpAuth(
+                "未收到完整的 flomo 授权确认信息，请重新发起授权".to_string(),
+            ));
         };
 
         let _ = stream.write_all(HTML_SUCCESS.as_bytes()).await;
@@ -714,7 +767,10 @@ mod tests {
             assert!(!resp.contains("授权成功"));
 
             let err = server.await.unwrap().unwrap_err();
-            assert!(err.to_string().contains("access_denied"));
+            let msg = err.to_string();
+            assert!(msg.contains("授权已取消"));
+            assert!(!msg.contains("OAuth"));
+            assert!(!msg.contains("access_denied"));
         }
 
         // Case 2: mismatched state
@@ -735,7 +791,10 @@ mod tests {
             assert!(!resp.contains("授权成功"));
 
             let err = server.await.unwrap().unwrap_err();
-            assert!(err.to_string().contains("state"));
+            let msg = err.to_string();
+            assert!(msg.contains("授权校验未通过"));
+            assert!(!msg.contains("OAuth"));
+            assert!(!msg.contains("state"));
         }
 
         // Case 3: missing code
@@ -756,7 +815,10 @@ mod tests {
             assert!(!resp.contains("授权成功"));
 
             let err = server.await.unwrap().unwrap_err();
-            assert!(err.to_string().contains("code"));
+            let msg = err.to_string();
+            assert!(msg.contains("授权确认信息"));
+            assert!(!msg.contains("OAuth"));
+            assert!(!msg.contains("code"));
         }
     }
 

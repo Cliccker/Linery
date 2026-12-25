@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Copy, Sparkles } from 'lucide-react';
 import type { EditorContextMenuItem } from '../../plugins/types';
 
@@ -18,6 +18,22 @@ export function EditorContextMenu({
   onClose,
 }: EditorContextMenuProps) {
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number }>(() => ({
+    left: Math.max(8, x),
+    top: Math.max(8, y),
+  }));
+
+  useLayoutEffect(() => {
+    const el = menuRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const maxLeft = Math.max(8, window.innerWidth - rect.width - 8);
+    const maxTop = Math.max(8, window.innerHeight - rect.height - 8);
+    setPos({
+      left: Math.min(Math.max(8, x), maxLeft),
+      top: Math.min(Math.max(8, y), maxTop),
+    });
+  }, [x, y, selectedText, pluginItems.length]);
 
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
@@ -31,11 +47,18 @@ export function EditorContextMenu({
         onClose();
       }
     };
+    const onViewportChange = () => {
+      onClose();
+    };
     window.addEventListener('pointerdown', onPointerDown, true);
     window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('resize', onViewportChange);
+    window.addEventListener('scroll', onViewportChange, true);
     return () => {
       window.removeEventListener('pointerdown', onPointerDown, true);
       window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('resize', onViewportChange);
+      window.removeEventListener('scroll', onViewportChange, true);
     };
   }, [onClose]);
 
@@ -74,10 +97,6 @@ export function EditorContextMenu({
     }
   };
 
-  // Clamp coordinates so menu never clips off the bottom/right viewport edge
-  const left = Math.min(x, window.innerWidth - 210);
-  const top = Math.min(y, window.innerHeight - 160);
-
   return (
     <div
       ref={menuRef}
@@ -85,7 +104,7 @@ export function EditorContextMenu({
       aria-label="编辑器快捷操作"
       tabIndex={-1}
       onKeyDown={handleMenuKeyDown}
-      style={{ left: `${Math.max(8, left)}px`, top: `${Math.max(8, top)}px` }}
+      style={{ left: `${pos.left}px`, top: `${pos.top}px` }}
       className="ln-menu fixed z-50 min-w-[188px] p-1 select-none"
     >
       {selectedText && (

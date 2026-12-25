@@ -91,7 +91,7 @@ function PluginRightSidebarViewItem({
           <Check className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
         )}
         {ctrl.shortcut && (
-          <span className="text-[11px] text-[var(--ink-muted)] font-mono">
+          <span className="text-[11px] text-[var(--ink-secondary)] font-mono">
             {ctrl.shortcut}
           </span>
         )}
@@ -321,7 +321,7 @@ export function Topbar({
                   <FilePlus2 className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
                   <span>新建文档</span>
                 </span>
-                <span className="text-[11px] text-[var(--ink-muted)] font-mono">Ctrl+N</span>
+                <span className="text-[11px] text-[var(--ink-secondary)] font-mono">Ctrl+N</span>
               </button>
 
               <button
@@ -334,7 +334,7 @@ export function Topbar({
                   <FileInput className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
                   <span>打开文档…</span>
                 </span>
-                <span className="text-[11px] text-[var(--ink-muted)] font-mono">Ctrl+O</span>
+                <span className="text-[11px] text-[var(--ink-secondary)] font-mono">Ctrl+O</span>
               </button>
 
               <button
@@ -347,7 +347,7 @@ export function Topbar({
                   <FolderOpen className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
                   <span>打开工作区…</span>
                 </span>
-                <span className="text-[11px] text-[var(--ink-muted)] font-mono">Ctrl+⇧+O</span>
+                <span className="text-[11px] text-[var(--ink-secondary)] font-mono">Ctrl+⇧+O</span>
               </button>
 
               <button
@@ -360,7 +360,7 @@ export function Topbar({
                   <Search className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
                   <span>切换文档</span>
                 </span>
-                <span className="text-[11px] text-[var(--ink-muted)] font-mono">Ctrl+P</span>
+                <span className="text-[11px] text-[var(--ink-secondary)] font-mono">Ctrl+P</span>
               </button>
 
               <div className="my-1 border-t border-[var(--border-hairline)]" role="separator" />
@@ -376,7 +376,7 @@ export function Topbar({
                   <Save className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
                   <span>{isSaving ? '保存中…' : '保存文档'}</span>
                 </span>
-                <span className="text-[11px] text-[var(--ink-muted)] font-mono">Ctrl+S</span>
+                <span className="text-[11px] text-[var(--ink-secondary)] font-mono">Ctrl+S</span>
               </button>
 
               <button
@@ -389,7 +389,7 @@ export function Topbar({
                   <SaveAll className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
                   <span>另存为…</span>
                 </span>
-                <span className="text-[11px] text-[var(--ink-muted)] font-mono">Ctrl+⇧+S</span>
+                <span className="text-[11px] text-[var(--ink-secondary)] font-mono">Ctrl+⇧+S</span>
               </button>
 
               <button
@@ -402,7 +402,7 @@ export function Topbar({
                   <Download className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
                   <span>导出文档…</span>
                 </span>
-                <span className="text-[11px] text-[var(--ink-muted)] font-mono">Ctrl+E</span>
+                <span className="text-[11px] text-[var(--ink-secondary)] font-mono">Ctrl+E</span>
               </button>
 
               <div className="my-1 border-t border-[var(--border-hairline)]" role="separator" />
@@ -417,7 +417,7 @@ export function Topbar({
                   <Settings className="w-3.5 h-3.5 text-[var(--ink-muted)]" aria-hidden="true" />
                   <span>设置</span>
                 </span>
-                <span className="text-[11px] text-[var(--ink-muted)] font-mono">Ctrl+,</span>
+                <span className="text-[11px] text-[var(--ink-secondary)] font-mono">Ctrl+,</span>
               </button>
 
               <button
@@ -479,7 +479,7 @@ export function Topbar({
                   {mode === 'wysiwyg' && (
                     <Check className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
                   )}
-                  <span className="text-[11px] text-[var(--ink-muted)] font-mono">Ctrl+/</span>
+                  <span className="text-[11px] text-[var(--ink-secondary)] font-mono">Ctrl+/</span>
                 </span>
               </button>
 
@@ -498,7 +498,7 @@ export function Topbar({
                   {mode === 'source' && (
                     <Check className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
                   )}
-                  <span className="text-[11px] text-[var(--ink-muted)] font-mono">Ctrl+/</span>
+                  <span className="text-[11px] text-[var(--ink-secondary)] font-mono">Ctrl+/</span>
                 </span>
               </button>
 
@@ -519,7 +519,7 @@ export function Topbar({
                   {leftSidebarOpen && (
                     <Check className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
                   )}
-                  <span className="text-[11px] text-[var(--ink-muted)] font-mono">Ctrl+\</span>
+                  <span className="text-[11px] text-[var(--ink-secondary)] font-mono">Ctrl+\</span>
                 </span>
               </button>
 
@@ -569,7 +569,7 @@ export function Topbar({
                   {focusMode && (
                     <Check className="w-3.5 h-3.5 text-[var(--accent)]" aria-hidden="true" />
                   )}
-                  <span className="text-[11px] text-[var(--ink-muted)] font-mono">Ctrl+⇧+J</span>
+                  <span className="text-[11px] text-[var(--ink-secondary)] font-mono">Ctrl+⇧+J</span>
                 </span>
               </button>
             </div>
@@ -625,7 +625,7 @@ export function Topbar({
                   );
                 })
               ) : (
-                <div className="px-2.5 py-1.5 text-[12px] text-[var(--ink-muted)]">
+                <div className="px-2.5 py-1.5 text-[12px] text-[var(--ink-secondary)]">
                   暂无已启用插件
                 </div>
               )}

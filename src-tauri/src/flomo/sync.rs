@@ -387,10 +387,13 @@ pub async fn sync_flomo_incremental(
 
     let search_tool = select_search_tool(&tools)
         .ok_or_else(|| {
-            AppError::McpProtocol(format!(
-                "MCP 服务端未暴露笔记检索工具 (已发现工具: {:?})",
+            tracing::warn!(
+                "flomo MCP server did not expose a memo search tool (discovered_tools={:?})",
                 discovered_tools
-            ))
+            );
+            AppError::McpProtocol(
+                "当前 flomo 服务暂不支持卡片同步，请确认服务配置或稍后重试".to_string(),
+            )
         })?
         .clone();
     let batch_get_tool = select_batch_get_tool(&tools).cloned();

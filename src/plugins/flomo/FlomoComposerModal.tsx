@@ -94,16 +94,18 @@ export function FlomoComposerModal() {
       </div>
 
       <div className="px-5 py-4 flex flex-col gap-3">
-        <FlomoNoteEditor
-          value={draft}
-          onChange={setDraft}
-          onSubmit={handleSend}
-          onCancel={() => {
-            if (!submitting) setOpen(false);
-          }}
-          minRows={5}
-          disabled={submitting}
-        />
+        {open && (
+          <FlomoNoteEditor
+            value={draft}
+            onChange={setDraft}
+            onSubmit={handleSend}
+            onCancel={() => {
+              if (!submitting) setOpen(false);
+            }}
+            minRows={5}
+            disabled={submitting}
+          />
+        )}
 
         {errorMsg && (
           <div role="alert" className="ln-notice ln-notice-danger flex flex-col gap-2">
