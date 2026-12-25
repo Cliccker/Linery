@@ -162,35 +162,53 @@ impl FlomoDb {
         let attachments_json = serde_json::to_string(&input.attachments)?;
 
         // 1. Try match by flomo_slug first
-        let existing_by_slug: Option<(String, String, String)> = if let Some(slug) = &input.flomo_slug {
-            self.conn
-                .query_row(
-                    "SELECT id, content_hash, updated_at FROM flomo_memos WHERE flomo_slug = ?1",
-                    params![slug],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-                )
-                .optional()?
-        } else {
-            None
-        };
+        let existing_by_slug: Option<(String, Option<String>, String, String)> =
+            if let Some(slug) = &input.flomo_slug {
+                self.conn
+                    .query_row(
+                        "SELECT id, flomo_slug, content_hash, updated_at FROM flomo_memos WHERE flomo_slug = ?1",
+                        params![slug],
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                    )
+                    .optional()?
+            } else {
+                None
+            };
 
-        // 2. Fallback: match by content_hash so ZIP import & MCP sync merge cleanly without duplication
+        // 2. Fallback: match by content_hash so ZIP import & MCP sync merge cleanly without duplication.
+        // When the incoming memo carries a flomo_slug, ONLY match rows without a flomo_slug
+        // so distinct cloud memos (e.g. SLUG_A vs SLUG_B) with identical content/timestamp never hijack each other.
         let existing = match existing_by_slug {
             Some(row) => Some(row),
-            None => self
-                .conn
-                .query_row(
-                    "SELECT id, content_hash, updated_at FROM flomo_memos WHERE content_hash = ?1",
-                    params![&content_hash],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-                )
-                .optional()?,
+            None => {
+                if input.flomo_slug.is_some() {
+                    self.conn
+                        .query_row(
+                            "SELECT id, flomo_slug, content_hash, updated_at FROM flomo_memos WHERE content_hash = ?1 AND (flomo_slug IS NULL OR flomo_slug = '')",
+                            params![&content_hash],
+                            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                        )
+                        .optional()?
+                } else {
+                    self.conn
+                        .query_row(
+                            "SELECT id, flomo_slug, content_hash, updated_at FROM flomo_memos WHERE content_hash = ?1",
+                            params![&content_hash],
+                            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                        )
+                        .optional()?
+                }
+            }
         };
 
         let tags_joined = input.tags.join(" ");
 
-        if let Some((existing_id, existing_hash, existing_updated)) = existing {
-            let needs_slug_backfill = input.flomo_slug.is_some();
+        if let Some((existing_id, existing_slug, existing_hash, existing_updated)) = existing {
+            let existing_missing_slug = existing_slug
+                .as_deref()
+                .map(|s| s.trim().is_empty())
+                .unwrap_or(true);
+            let needs_slug_backfill = existing_missing_slug && input.flomo_slug.is_some();
             if existing_hash == content_hash
                 && existing_updated >= input.updated_at
                 && !needs_slug_backfill
@@ -484,12 +502,15 @@ impl FlomoDb {
 
         if let Some(tag_val) = t {
             sql.push_str(" JOIN flomo_memo_tags mt ON mt.memo_id = m.id ");
-            let prefix_pattern = format!("{}/%", tag_val);
+            let prefix_pattern = format!("{}/%", escape_like_pattern(tag_val));
             bind_values.push(rusqlite::types::Value::Text(tag_val.to_string()));
             let idx1 = bind_values.len();
             bind_values.push(rusqlite::types::Value::Text(prefix_pattern));
             let idx2 = bind_values.len();
-            conditions.push(format!("(mt.tag = ?{} OR mt.tag LIKE ?{})", idx1, idx2));
+            conditions.push(format!(
+                "(mt.tag = ?{} OR mt.tag LIKE ?{} ESCAPE '\\')",
+                idx1, idx2
+            ));
         }
 
         if let Some(q_val) = q {
@@ -503,11 +524,11 @@ impl FlomoDb {
                 let idx = bind_values.len();
                 conditions.push(format!("flomo_memos_fts MATCH ?{}", idx));
             } else {
-                let like_pattern = format!("%{}%", q_val);
+                let like_pattern = format!("%{}%", escape_like_pattern(q_val));
                 bind_values.push(rusqlite::types::Value::Text(like_pattern));
                 let idx = bind_values.len();
                 conditions.push(format!(
-                    "(m.content_plain LIKE ?{0} OR EXISTS (SELECT 1 FROM flomo_memo_tags t2 WHERE t2.memo_id = m.id AND t2.tag LIKE ?{0}))",
+                    "(m.content_plain LIKE ?{0} ESCAPE '\\' OR EXISTS (SELECT 1 FROM flomo_memo_tags t2 WHERE t2.memo_id = m.id AND t2.tag LIKE ?{0} ESCAPE '\\'))",
                     idx
                 ));
             }
@@ -591,7 +612,12 @@ impl FlomoDb {
             |r| r.get(0),
         )?;
         let total_tags: i64 = self.conn.query_row(
-            "SELECT COUNT(DISTINCT tag) FROM flomo_memo_tags",
+            r#"
+            SELECT COUNT(DISTINCT mt.tag)
+            FROM flomo_memo_tags mt
+            JOIN flomo_memos m ON m.id = mt.memo_id
+            WHERE m.is_deleted = 0
+            "#,
             [],
             |r| r.get(0),
         )?;
@@ -668,6 +694,12 @@ impl FlomoDb {
     }
 }
 
+fn escape_like_pattern(raw: &str) -> String {
+    raw.replace('\\', "\\\\")
+        .replace('%', "\\%")
+        .replace('_', "\\_")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -713,6 +745,69 @@ mod tests {
         assert_eq!(outcome, UpsertOutcome::Updated);
 
         let stats = db.get_stats().unwrap();
+        assert_eq!(stats.total_memos, 1);
+    }
+
+    #[test]
+    fn test_upsert_slug_isolation_skip_deleted_tags_and_like_escape() {
+        let mut db = FlomoDb::open_in_memory().unwrap();
+
+        let memo_a = FlomoMemoInput {
+            flomo_slug: Some("SLUG_A".to_string()),
+            content_html: "<p>#独立标签 相同内容卡片</p>".to_string(),
+            content_md: "#独立标签 相同内容卡片".to_string(),
+            content_plain: "#独立标签 相同内容卡片".to_string(),
+            created_at: "2026-06-05 14:30:00".to_string(),
+            updated_at: "2026-06-05 14:30:00".to_string(),
+            source: "mcp_sync".to_string(),
+            tags: vec!["独立标签".to_string()],
+            attachments: vec![],
+        };
+
+        // 1. Insert SLUG_A, then re-upsert identical MCP memo -> must return Skipped
+        assert_eq!(db.upsert_memo(&memo_a).unwrap(), UpsertOutcome::Inserted);
+        assert_eq!(db.upsert_memo(&memo_a).unwrap(), UpsertOutcome::Skipped);
+
+        // 2. Insert SLUG_B with identical content & created_at -> must NOT hijack SLUG_A
+        let memo_b = FlomoMemoInput {
+            flomo_slug: Some("SLUG_B".to_string()),
+            ..memo_a.clone()
+        };
+        assert_eq!(db.upsert_memo(&memo_b).unwrap(), UpsertOutcome::Inserted);
+        let mut active_slugs = db.list_active_slugs().unwrap();
+        active_slugs.sort();
+        assert_eq!(active_slugs, vec!["SLUG_A", "SLUG_B"]);
+
+        // 3. Short 1-2 char LIKE query must escape %, _, and \
+        let wildcard_pct = db.query_memos(Some("%"), None, 20, 0).unwrap();
+        assert_eq!(wildcard_pct.len(), 0);
+        let wildcard_under = db.query_memos(Some("_"), None, 20, 0).unwrap();
+        assert_eq!(wildcard_under.len(), 0);
+
+        // Literal % match still works when content actually contains %
+        let memo_pct = FlomoMemoInput {
+            flomo_slug: Some("SLUG_PCT".to_string()),
+            content_html: "<p>完成率 100%</p>".to_string(),
+            content_md: "完成率 100%".to_string(),
+            content_plain: "完成率 100%".to_string(),
+            created_at: "2026-06-06 10:00:00".to_string(),
+            updated_at: "2026-06-06 10:00:00".to_string(),
+            source: "mcp_sync".to_string(),
+            tags: vec![],
+            attachments: vec![],
+        };
+        db.upsert_memo(&memo_pct).unwrap();
+        let literal_pct = db.query_memos(Some("%"), None, 20, 0).unwrap();
+        assert_eq!(literal_pct.len(), 1);
+        assert_eq!(literal_pct[0].flomo_slug.as_deref(), Some("SLUG_PCT"));
+
+        // 4. Deleting memos must keep stats.total_tags consistent with list_tags().len()
+        db.delete_memo_by_id("SLUG_A").unwrap();
+        db.delete_memo_by_id("SLUG_B").unwrap();
+        let stats = db.get_stats().unwrap();
+        let tags = db.list_tags().unwrap();
+        assert_eq!(stats.total_tags, 0);
+        assert_eq!(tags.len(), 0);
         assert_eq!(stats.total_memos, 1);
     }
 }

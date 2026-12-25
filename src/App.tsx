@@ -125,45 +125,67 @@ export default function App() {
 
   const handleSave = useCallback(
     async (opts?: { force?: boolean; saveAs?: boolean }): Promise<boolean> => {
-      const state = useAppStore.getState();
-      let targetPath = opts?.saveAs ? null : state.currentFilePath;
-      let targetName = state.currentFileName;
+      const initialState = useAppStore.getState();
+      const initialRevision = initialState.docRevision;
+      let targetPath = opts?.saveAs ? null : initialState.currentFilePath;
+      let targetName = initialState.currentFileName;
 
       if (!targetPath) {
         const picked = await saveDialog({
           title: opts?.saveAs ? '另存为文档' : '保存文档',
-          defaultPath: state.currentFileName || '未命名草稿.md',
+          defaultPath: initialState.currentFileName || '未命名草稿.md',
           filters: [{ name: 'Markdown 文档', extensions: ['md', 'markdown'] }],
         });
         if (!picked) return false;
+        if (useAppStore.getState().docRevision !== initialRevision) {
+          return false;
+        }
         targetPath = picked;
         const parts = picked.replace(/\\/g, '/').split('/');
         targetName = parts[parts.length - 1] || '未命名草稿.md';
       }
 
+      const preWriteState = useAppStore.getState();
+      const savedRevision = preWriteState.docRevision;
+      const savedContent = preWriteState.markdown;
+
       setSaving(true);
       try {
-        const res = await api.writeDocument(targetPath, state.markdown, {
-          expectedModifiedMs: opts?.saveAs ? null : state.lastKnownModifiedMs,
+        const res = await api.writeDocument(targetPath, savedContent, {
+          expectedModifiedMs: opts?.saveAs ? null : preWriteState.lastKnownModifiedMs,
           force: opts?.force || opts?.saveAs || false,
         });
-        markSaved(res.path, targetName, res.modifiedMs);
-        if (state.workspace && targetPath.startsWith(state.workspace.rootPath)) {
-          refreshWorkspace(state.workspace.rootPath);
+        markSaved(res.path, targetName, res.modifiedMs, {
+          savedRevision,
+          savedContent,
+        });
+        const latestState = useAppStore.getState();
+        if (
+          latestState.workspace &&
+          isSameOrChildPath(res.path, latestState.workspace.rootPath)
+        ) {
+          refreshWorkspace(latestState.workspace.rootPath);
         }
         return true;
       } catch (err) {
         setSaving(false);
+        if (useAppStore.getState().docRevision !== savedRevision) {
+          return false;
+        }
         if (isConflictError(err) && targetPath) {
           try {
             const diskDoc = await api.readDocument(targetPath);
-            setExternalConflict({
-              kind: 'modified',
-              diskContent: diskDoc.content,
-              diskModifiedMs: diskDoc.modifiedMs,
-            });
+            if (useAppStore.getState().docRevision === savedRevision) {
+              setExternalConflict({
+                kind: 'modified',
+                diskContent: diskDoc.content,
+                diskModifiedMs: diskDoc.modifiedMs,
+              });
+            }
           } catch {
-            setExternalConflict({ kind: 'modified' });
+            if (useAppStore.getState().docRevision === savedRevision) {
+              setExternalConflict({ kind: 'modified' });
+            }
           }
           showToast('文档已被外部修改，已暂停保存，请选择处理方式', 'error');
         } else {

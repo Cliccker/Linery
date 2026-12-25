@@ -328,14 +328,37 @@ fn parse_memos_from_html(
     Ok(memos)
 }
 
+fn is_macos_metadata_entry(normalized_name: &str) -> bool {
+    if normalized_name
+        .split('/')
+        .any(|segment| segment == "__MACOSX")
+    {
+        return true;
+    }
+    normalized_name
+        .rsplit('/')
+        .next()
+        .map(|base| base.starts_with("._"))
+        .unwrap_or(false)
+}
+
 fn resolve_asset_path(key: &str, asset_map: &HashMap<String, PathBuf>) -> Option<PathBuf> {
+    if key.is_empty() {
+        return None;
+    }
     if let Some(p) = asset_map.get(key) {
         return Some(p.clone());
     }
-    // Fallback: match by suffix (e.g. `flomo-export/file/abc.png` matches `file/abc.png`)
+    // Fallback: match by path-separator boundary suffix (e.g. `flomo-export/file/abc.png` matches `file/abc.png`)
+    let key_suffix = format!("/{}", key);
     asset_map
         .iter()
-        .find(|(k, _)| k.ends_with(key) || key.ends_with(k.as_str()))
+        .find(|(k, _)| {
+            !k.is_empty()
+                && (k.as_str() == key
+                    || k.ends_with(&key_suffix)
+                    || key.ends_with(&format!("/{}", k)))
+        })
         .map(|(_, v)| v.clone())
 }
 
@@ -372,13 +395,19 @@ pub fn import_flomo_file(
                 continue;
             }
             let entry_name = normalize_asset_key(entry.name());
+            if entry_name.is_empty() || is_macos_metadata_entry(&entry_name) {
+                continue;
+            }
             if entry_name.to_ascii_lowercase().ends_with(".html")
                 || entry_name.to_ascii_lowercase().ends_with(".htm")
             {
                 let mut buf = String::new();
                 entry.read_to_string(&mut buf)?;
                 // Prefer index.html if multiple HTML files exist
-                if found_html.is_none() || entry_name.ends_with("index.html") {
+                if found_html.is_none()
+                    || entry_name == "index.html"
+                    || entry_name.ends_with("/index.html")
+                {
                     found_html = Some(buf);
                 }
             } else {
@@ -516,5 +545,62 @@ mod tests {
         let summary2 = import_flomo_file(&mut db, &zip_path, &assets_dir).unwrap();
         assert_eq!(summary2.inserted, 0);
         assert_eq!(summary2.skipped, 2);
+    }
+
+    #[test]
+    fn test_import_zip_ignores_macosx_metadata_and_avoids_asset_suffix_collision() {
+        let dir = tempdir().unwrap();
+        let zip_path = dir.path().join("flomo-macos-export.zip");
+        let assets_dir = dir.path().join("assets");
+
+        let html = r#"<!DOCTYPE html><html><body>
+        <div class="memos">
+          <div class="memo">
+            <div class="time">2026-06-07 10:00:00</div>
+            <div class="content"><p>#测试 图片路径边界校验</p></div>
+            <div class="files">
+              <img src="" />
+              <img src="1.png" />
+              <img src="file/21.png" />
+            </div>
+          </div>
+        </div>
+        </body></html>"#;
+
+        {
+            let f = fs::File::create(&zip_path).unwrap();
+            let mut zw = zip::ZipWriter::new(f);
+            let opts = SimpleFileOptions::default();
+
+            // AppleDouble binary resource fork that is invalid UTF-8
+            zw.start_file("__MACOSX/flomo/._index.html", opts).unwrap();
+            zw.write_all(&[0x00, 0x05, 0x16, 0x07, 0xff, 0xfe, 0x80]).unwrap();
+
+            // Another ._ file outside __MACOSX
+            zw.start_file("flomo/._extra.html", opts).unwrap();
+            zw.write_all(&[0xff, 0xfe, 0xfd]).unwrap();
+
+            zw.start_file("flomo/index.html", opts).unwrap();
+            zw.write_all(html.as_bytes()).unwrap();
+
+            zw.start_file("flomo/file/21.png", opts).unwrap();
+            zw.write_all(&[137, 80, 78, 71, 13, 10, 26, 10, 21]).unwrap();
+            zw.finish().unwrap();
+        }
+
+        let mut db = FlomoDb::open_in_memory().unwrap();
+        let summary = import_flomo_file(&mut db, &zip_path, &assets_dir).unwrap();
+        assert_eq!(summary.total_parsed, 1);
+        assert_eq!(summary.inserted, 1);
+        assert_eq!(summary.attachments_copied, 1);
+
+        let memos = db.query_memos(Some("边界校验"), None, 10, 0).unwrap();
+        assert_eq!(memos.len(), 1);
+        assert_eq!(memos[0].attachments.len(), 3);
+        // src="" and src="1.png" must NOT falsely bind to flomo/file/21.png
+        assert!(memos[0].attachments[0].local_path.is_none());
+        assert!(memos[0].attachments[1].local_path.is_none());
+        // src="file/21.png" matches flomo/file/21.png at a '/' boundary
+        assert!(memos[0].attachments[2].local_path.is_some());
     }
 }

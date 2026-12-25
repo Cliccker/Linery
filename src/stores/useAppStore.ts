@@ -15,6 +15,7 @@ import type {
   WorkspaceSnapshot,
 } from '../types';
 import { WELCOME_MARKDOWN } from '../lib/markdown';
+import { applyMarkSaved, type SaveSnapshotMeta } from '../lib/documentGuard';
 
 export const DEFAULT_EDITOR_LINE_HEIGHT = 1.82;
 export const DEFAULT_EDITOR_PAGE_WIDTH = 720;
@@ -125,7 +126,12 @@ interface AppStore {
   setWorkspace: (ws: WorkspaceSnapshot | null) => void;
   loadDocument: (path: string | null, name: string, content: string, modifiedMs?: number | null) => void;
   updateMarkdown: (content: string, markDirty?: boolean) => void;
-  markSaved: (path?: string, name?: string, modifiedMs?: number | null) => void;
+  markSaved: (
+    path?: string,
+    name?: string,
+    modifiedMs?: number | null,
+    snapshot?: SaveSnapshotMeta
+  ) => void;
   rebaseDocumentPath: (path: string, name?: string) => void;
   setLastKnownModifiedMs: (ms: number | null) => void;
   setExternalConflict: (conflict: ExternalConflict | null) => void;
@@ -303,16 +309,16 @@ export const useAppStore = create<AppStore>((set, get) => ({
       markdown: content,
       isDirty: markDirty ? true : s.isDirty,
     })),
-  markSaved: (path, name, modifiedMs) =>
-    set((s) => ({
-      currentFilePath: path ?? s.currentFilePath,
-      currentFileName: name ?? s.currentFileName,
-      isDirty: false,
-      isSaving: false,
-      lastSavedAt: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
-      lastKnownModifiedMs: modifiedMs !== undefined ? modifiedMs : s.lastKnownModifiedMs,
-      externalConflict: null,
-    })),
+  markSaved: (path, name, modifiedMs, snapshot) =>
+    set((s) =>
+      applyMarkSaved(s, {
+        path,
+        name,
+        modifiedMs,
+        savedAt: new Date().toLocaleTimeString('zh-CN', { hour12: false }),
+        snapshot,
+      })
+    ),
   rebaseDocumentPath: (path, name) =>
     set((s) => ({
       currentFilePath: path,

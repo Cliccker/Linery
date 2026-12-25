@@ -190,8 +190,7 @@ pub fn is_newer_version(current: &str, latest: &str) -> bool {
 
 pub fn normalize_date_display(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
-    if trimmed.len() >= 10 {
-        let prefix = &trimmed[..10];
+    if let Some(prefix) = trimmed.get(..10) {
         if prefix.bytes().enumerate().all(|(i, b)| match i {
             4 | 7 => b == b'-',
             _ => b.is_ascii_digit(),
@@ -1125,6 +1124,14 @@ mod tests {
         assert_eq!(
             normalize_date_display("2026-12-22 08:00:00.0 +00:00:00"),
             Some("2026-12-22".to_string())
+        );
+        assert_eq!(
+            normalize_date_display("2026年12月25日"),
+            Some("2026年12月25日".to_string())
+        );
+        assert_eq!(
+            normalize_date_display("2026年1月1日发布"),
+            Some("2026年1月1日发布".to_string())
         );
         assert_eq!(normalize_date_display("   "), None);
     }

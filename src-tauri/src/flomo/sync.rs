@@ -99,7 +99,8 @@ fn build_search_args(tool: &McpToolInfo, start_time: Option<&str>, end_time: Opt
         if schema_has_prop(tool, "start_time") {
             map.insert("start_time".to_string(), json!(st));
         } else if schema_has_prop(tool, "start_date") {
-            map.insert("start_date".to_string(), json!(&st[..10.min(st.len())]));
+            let start_date: String = st.chars().take(10).collect();
+            map.insert("start_date".to_string(), json!(start_date));
         } else if schema_has_prop(tool, "updated_after") {
             map.insert("updated_after".to_string(), json!(st));
         }
@@ -108,7 +109,8 @@ fn build_search_args(tool: &McpToolInfo, start_time: Option<&str>, end_time: Opt
         if schema_has_prop(tool, "end_time") {
             map.insert("end_time".to_string(), json!(et));
         } else if schema_has_prop(tool, "end_date") {
-            map.insert("end_date".to_string(), json!(&et[..10.min(et.len())]));
+            let end_date: String = et.chars().take(10).collect();
+            map.insert("end_date".to_string(), json!(end_date));
         }
     }
     if schema_has_prop(tool, "limit") {
@@ -351,9 +353,10 @@ fn normalize_timestamp(raw: &str) -> String {
         .unwrap_or(&trimmed)
         .trim_end_matches('Z')
         .trim();
-    if without_tz.len() >= 19 {
-        without_tz[..19].to_string()
-    } else if without_tz.len() == 10 {
+    let char_count = without_tz.chars().count();
+    if char_count >= 19 {
+        without_tz.chars().take(19).collect()
+    } else if char_count == 10 {
         format!("{} 00:00:00", without_tz)
     } else {
         without_tz.to_string()
@@ -1058,5 +1061,139 @@ mod tests {
         assert_eq!(updated.memo.tags, vec!["产品/架构", "思考"]);
         let found_after = db.query_memos(Some("润色后的灵感正文"), None, 10, 0).unwrap();
         assert_eq!(found_after.len(), 1);
+    }
+
+    #[test]
+    fn test_normalize_timestamp_and_search_args_safe_on_non_ascii() {
+        // Multi-byte UTF-8 timestamp where byte index 19 falls inside '时'
+        let cjk_ts = "2026年6月5日 14时30分00秒";
+        assert_eq!(normalize_timestamp(cjk_ts), cjk_ts);
+
+        let long_cjk_ts = "2026年12月25日 14时30分00秒 东八区";
+        assert_eq!(normalize_timestamp(long_cjk_ts).chars().count(), 19);
+
+        assert_eq!(
+            normalize_timestamp("2026-06-05T14:30:00+08:00"),
+            "2026-06-05 14:30:00"
+        );
+        assert_eq!(normalize_timestamp("2026-06-05"), "2026-06-05 00:00:00");
+
+        // Ensure build_search_args never panics when slicing start_date/end_date on CJK strings
+        let date_tool = McpToolInfo {
+            name: "memo_search".to_string(),
+            description: None,
+            input_schema: Some(json!({
+                "type": "object",
+                "properties": {
+                    "start_date": { "type": "string" },
+                    "end_date": { "type": "string" }
+                }
+            })),
+        };
+        let args = build_search_args(&date_tool, Some(cjk_ts), Some(long_cjk_ts), 50);
+        assert_eq!(
+            args.get("start_date").and_then(|v| v.as_str()),
+            Some("2026年6月5日 ")
+        );
+        assert_eq!(
+            args.get("end_date").and_then(|v| v.as_str()),
+            Some("2026年12月25")
+        );
+    }
+
+    #[tokio::test]
+    async fn test_sync_flomo_incremental_non_ascii_timestamp_no_panic() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    break;
+                };
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 16384];
+                    let n = sock.read(&mut buf).await.unwrap_or(0);
+                    let raw = String::from_utf8_lossy(&buf[..n]);
+                    let body = raw.split("\r\n\r\n").nth(1).unwrap_or("");
+                    let req: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+                    let id = req.get("id").cloned().unwrap_or(json!(1));
+                    let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
+
+                    if method == "notifications/initialized" {
+                        let resp = "HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\n\r\n";
+                        let _ = sock.write_all(resp.as_bytes()).await;
+                        return;
+                    }
+
+                    let payload = match method {
+                        "initialize" => json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": {
+                                "protocolVersion": "2025-03-26",
+                                "serverInfo": { "name": "mock-cjk-ts", "version": "1.0.0" },
+                                "capabilities": { "tools": {} }
+                            }
+                        })
+                        .to_string(),
+                        "tools/list" => json!({
+                            "jsonrpc": "2.0",
+                            "id": id,
+                            "result": {
+                                "tools": [{
+                                    "name": "memo_search",
+                                    "inputSchema": {
+                                        "type": "object",
+                                        "properties": {
+                                            "start_date": { "type": "string" },
+                                            "end_date": { "type": "string" }
+                                        }
+                                    }
+                                }]
+                            }
+                        })
+                        .to_string(),
+                        "tools/call" => {
+                            let inner = json!({
+                                "memos": [{
+                                    "slug": "slug_cjk_ts",
+                                    "content": "#测试 中文时间戳同步不应触发 panic",
+                                    "created_at": "2026年6月5日 14时30分00秒",
+                                    "updated_at": "2026年6月5日 14时30分00秒"
+                                }]
+                            });
+                            json!({
+                                "jsonrpc": "2.0",
+                                "id": id,
+                                "result": {
+                                    "content": [{ "type": "text", "text": inner.to_string() }]
+                                }
+                            })
+                            .to_string()
+                        }
+                        _ => json!({ "jsonrpc": "2.0", "id": id, "result": {} }).to_string(),
+                    };
+
+                    let resp = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}",
+                        payload.len(),
+                        payload
+                    );
+                    let _ = sock.write_all(resp.as_bytes()).await;
+                });
+            }
+        });
+
+        let endpoint = format!("http://{}/mcp", addr);
+        let mut db = FlomoDb::open_in_memory().unwrap();
+        let summary = sync_flomo_incremental(&mut db, &endpoint, None, 30)
+            .await
+            .unwrap();
+        assert_eq!(summary.fetched, 1);
+        assert_eq!(summary.inserted, 1);
+
+        let memo = db.get_memo_by_id("slug_cjk_ts").unwrap().unwrap();
+        assert_eq!(memo.created_at, "2026年6月5日 14时30分00秒");
     }
 }

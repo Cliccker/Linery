@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bzip2_rs::DecoderReader;
+use sha2::{Digest, Sha256};
 use tar::Archive;
 
 use crate::asr::audio::detect_ffmpeg;
@@ -13,6 +14,30 @@ use crate::asr::{AsrAssetItemStatus, AsrDownloadProgress, AsrStatus};
 use crate::error::{AppError, AppResult};
 
 pub const SHERPA_ONNX_VERSION: &str = "v2.0.4";
+
+// Official upstream SHA-256 digests verified from:
+// - GitHub Releases API (`k2-fsa/sherpa-onnx` tag `v2.0.4` & `asr-models`)
+// - HuggingFace LFS API (`csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17` & `csukuangfj/vad`)
+// - ModelScope API (`poloniumrock/SenseVoiceSmallOnnx`)
+const SHA256_ENGINE_WIN_X64: &str =
+    "0bdaeb68b7677c710423493fd821f1a46c57b2b150622a3a2cf0107643c0e180";
+const SHA256_ENGINE_OSX_UNIVERSAL2: &str =
+    "43d0a19950cd238fbc99418cd47ee3ea3470887f9cb33ca3b9c991812ba514fa";
+const SHA256_ENGINE_LINUX_X64: &str =
+    "93fab6f14d1ea28ef98c01fef8bf16690e73a5067c39c51c3037affaec5390f0";
+const SHA256_ENGINE_LINUX_AARCH64: &str =
+    "431cbd001a24ba93fd7392cd5d43562b3393ce874b10cd408186b1afba41e9ab";
+
+const SHA256_SENSE_VOICE_MODEL_INT8: &str =
+    "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51";
+const SHA256_SENSE_VOICE_TOKENS: &str =
+    "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc";
+const SHA256_SILERO_VAD_ALLOWED: &[&str] = &[
+    // HuggingFace csukuangfj/vad (Silero VAD v5)
+    "a35ebf52fd3ce5f1469b2a36158dba761bc47b973ea3382b3186ca15b1f5af28",
+    // GitHub k2-fsa/sherpa-onnx release asr-models (Silero VAD v4)
+    "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
+];
 
 const SENSE_VOICE_MODEL_REL: &str = "models/sense-voice-int8/model.int8.onnx";
 const SENSE_VOICE_TOKENS_REL: &str = "models/sense-voice-int8/tokens.txt";
@@ -65,6 +90,22 @@ pub fn platform_archive_name() -> AppResult<&'static str> {
         Ok("sherpa-onnx-v2.0.4-linux-x64-static-no-tts.tar.bz2")
     } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
         Ok("sherpa-onnx-v2.0.4-linux-aarch64-static.tar.bz2")
+    } else {
+        Err(AppError::Asr(
+            "当前系统暂不支持自动下载语音识别包".to_string(),
+        ))
+    }
+}
+
+pub fn platform_archive_sha256() -> AppResult<&'static str> {
+    if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+        Ok(SHA256_ENGINE_WIN_X64)
+    } else if cfg!(target_os = "macos") {
+        Ok(SHA256_ENGINE_OSX_UNIVERSAL2)
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        Ok(SHA256_ENGINE_LINUX_X64)
+    } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+        Ok(SHA256_ENGINE_LINUX_AARCH64)
     } else {
         Err(AppError::Asr(
             "当前系统暂不支持自动下载语音识别包".to_string(),
@@ -179,6 +220,7 @@ struct DownloadTask {
     name: &'static str,
     target_path: PathBuf,
     urls: Vec<String>,
+    expected_sha256s: Vec<&'static str>,
     extract_engine: bool,
 }
 
@@ -219,6 +261,7 @@ fn build_download_tasks(
                 "https://hf-mirror.com/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/tokens.txt".to_string(),
                 "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/tokens.txt".to_string(),
             ],
+            expected_sha256s: vec![SHA256_SENSE_VOICE_TOKENS],
             extract_engine: false,
         });
     }
@@ -238,6 +281,7 @@ fn build_download_tasks(
             name: "长音频分段组件",
             target_path: vad_path,
             urls: vad_urls,
+            expected_sha256s: SHA256_SILERO_VAD_ALLOWED.to_vec(),
             extract_engine: false,
         });
     }
@@ -253,12 +297,14 @@ fn build_download_tasks(
                 "https://hf-mirror.com/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/model.int8.onnx".to_string(),
                 "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/main/model.int8.onnx".to_string(),
             ],
+            expected_sha256s: vec![SHA256_SENSE_VOICE_MODEL_INT8],
             extract_engine: false,
         });
     }
 
     if resolve_engine_path(asr_dir, custom_engine_path).is_none() {
         let archive_name = platform_archive_name()?;
+        let archive_sha256 = platform_archive_sha256()?;
         let raw_url = format!(
             "https://github.com/k2-fsa/sherpa-onnx/releases/download/{}/{}",
             SHERPA_ONNX_VERSION, archive_name
@@ -269,6 +315,7 @@ fn build_download_tasks(
             name: "本地语音识别组件",
             target_path: archive_path,
             urls: build_github_mirror_urls(&raw_url, custom_mirror_prefix),
+            expected_sha256s: vec![archive_sha256],
             extract_engine: true,
         });
     }
@@ -280,12 +327,17 @@ async fn download_with_fallback<F>(
     client: &reqwest::Client,
     urls: &[String],
     dest: &Path,
+    expected_sha256s: &[&str],
     cancel_flag: &Arc<AtomicBool>,
     mut on_chunk: F,
 ) -> AppResult<()>
 where
     F: FnMut(u64, Option<u64>),
 {
+    if expected_sha256s.is_empty() {
+        return Err(AppError::Asr("缺少文件完整性校验信息，无法下载".to_string()));
+    }
+
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -319,6 +371,7 @@ where
 
         let total_bytes = resp.content_length();
         let mut file = File::create(&part_path)?;
+        let mut hasher = Sha256::new();
         let mut downloaded: u64 = 0;
         let mut resp = resp;
         let mut last_emit = Instant::now() - Duration::from_secs(1);
@@ -333,6 +386,7 @@ where
             match resp.chunk().await {
                 Ok(Some(chunk)) => {
                     file.write_all(&chunk)?;
+                    hasher.update(&chunk);
                     downloaded = downloaded.saturating_add(chunk.len() as u64);
                     if last_emit.elapsed() >= Duration::from_millis(120) {
                         on_chunk(downloaded, total_bytes);
@@ -359,6 +413,17 @@ where
 
         file.flush()?;
         drop(file);
+
+        let actual_sha256 = hex::encode(hasher.finalize());
+        let hash_matches = expected_sha256s
+            .iter()
+            .any(|expected| expected.eq_ignore_ascii_case(&actual_sha256));
+        if !hash_matches {
+            let _ = fs::remove_file(&part_path);
+            last_err = "文件完整性校验未通过".to_string();
+            continue;
+        }
+
         on_chunk(downloaded, total_bytes.or(Some(downloaded)));
 
         if dest.exists() {
@@ -479,6 +544,7 @@ where
             &client,
             &task.urls,
             &task.target_path,
+            &task.expected_sha256s,
             &cancel_flag,
             |downloaded, total_bytes| {
                 on_progress(AsrDownloadProgress {
@@ -589,5 +655,109 @@ mod tests {
             "https://mirror.example.com/https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/a.tar.bz2"
         );
         assert!(urls.last().unwrap().starts_with("https://github.com/"));
+    }
+
+    async fn spawn_mock_asset_server(tampered: &'static [u8], valid: &'static [u8]) -> String {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut sock, _)) = listener.accept().await else {
+                    break;
+                };
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 4096];
+                    let n = sock.read(&mut buf).await.unwrap_or(0);
+                    let req = String::from_utf8_lossy(&buf[..n]);
+                    let body = if req.starts_with("GET /valid ") {
+                        valid
+                    } else {
+                        tampered
+                    };
+                    let header = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = sock.write_all(header.as_bytes()).await;
+                    let _ = sock.write_all(body).await;
+                });
+            }
+        });
+
+        format!("http://{}", addr)
+    }
+
+    #[tokio::test]
+    async fn test_download_with_fallback_verifies_sha256_and_falls_back_on_tamper() {
+        let valid_bytes: &'static [u8] = b"authentic-sherpa-onnx-payload";
+        let tampered_bytes: &'static [u8] = b"tampered-proxy-payload";
+        let expected_hash = hex::encode(Sha256::digest(valid_bytes));
+
+        let base = spawn_mock_asset_server(tampered_bytes, valid_bytes).await;
+        let urls = vec![format!("{}/tampered", base), format!("{}/valid", base)];
+
+        let dir = tempdir().unwrap();
+        let dest = dir.path().join("engine.tar.bz2");
+        let client = reqwest::Client::new();
+        let cancel = Arc::new(AtomicBool::new(false));
+
+        download_with_fallback(
+            &client,
+            &urls,
+            &dest,
+            &[expected_hash.as_str()],
+            &cancel,
+            |_, _| {},
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(fs::read(&dest).unwrap(), valid_bytes);
+        // No leftover .part temp file
+        let leftover_parts: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".part"))
+            .collect();
+        assert!(leftover_parts.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_download_with_fallback_rejects_tampered_payload_and_cleans_temp() {
+        let valid_bytes: &'static [u8] = b"authentic-sherpa-onnx-payload";
+        let tampered_bytes: &'static [u8] = b"tampered-proxy-payload";
+        let expected_hash = hex::encode(Sha256::digest(valid_bytes));
+
+        let base = spawn_mock_asset_server(tampered_bytes, valid_bytes).await;
+        let urls = vec![format!("{}/tampered", base)];
+
+        let dir = tempdir().unwrap();
+        let dest = dir.path().join("engine.tar.bz2");
+        let client = reqwest::Client::new();
+        let cancel = Arc::new(AtomicBool::new(false));
+
+        let err = download_with_fallback(
+            &client,
+            &urls,
+            &dest,
+            &[expected_hash.as_str()],
+            &cancel,
+            |_, _| {},
+        )
+        .await
+        .unwrap_err();
+        assert!(err.to_string().contains("完整性校验未通过"));
+        assert!(!dest.exists());
+
+        let leftover_parts: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".part"))
+            .collect();
+        assert!(leftover_parts.is_empty());
     }
 }

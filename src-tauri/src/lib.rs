@@ -43,6 +43,30 @@ use crate::workspace::{
 
 const DB_FILENAME: &str = "linery.db";
 const LEGACY_DB_FILENAME: &str = "fullhouse.db";
+const SECRET_SETTING_KEYS: &[&str] = &[
+    "flomo_mcp_token_fallback",
+    "flomo_oauth_refresh_token_fallback",
+];
+
+fn is_internal_secret_setting_key(key: &str) -> bool {
+    let trimmed = key.trim();
+    SECRET_SETTING_KEYS.contains(&trimmed) || trimmed.ends_with("_token_fallback")
+}
+
+fn get_public_settings(db: &FlomoDb) -> AppResult<BTreeMap<String, String>> {
+    let mut all = db.get_all_settings()?;
+    all.retain(|k, _| !is_internal_secret_setting_key(k));
+    Ok(all)
+}
+
+fn set_public_setting(db: &FlomoDb, key: &str, value: &str) -> AppResult<()> {
+    if is_internal_secret_setting_key(key) {
+        return Err(AppError::InvalidInput(
+            "该系统安全配置不支持直接修改".to_string(),
+        ));
+    }
+    db.set_setting(key, value)
+}
 
 fn db_lock_error() -> AppError {
     AppError::Internal("本地数据库访问异常，请重试".to_string())
@@ -164,7 +188,7 @@ fn cmd_get_settings(state: State<'_, AppState>) -> AppResult<BTreeMap<String, St
         .db
         .lock()
         .map_err(|_| db_lock_error())?;
-    db.get_all_settings()
+    get_public_settings(&db)
 }
 
 #[tauri::command]
@@ -173,7 +197,7 @@ fn cmd_set_setting(state: State<'_, AppState>, key: String, value: String) -> Ap
         .db
         .lock()
         .map_err(|_| db_lock_error())?;
-    db.set_setting(&key, &value)
+    set_public_setting(&db, &key, &value)
 }
 
 #[tauri::command]
@@ -854,4 +878,50 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Linery Tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn public_settings_filter_internal_secret_fallback_keys() {
+        let db = FlomoDb::open_in_memory().unwrap();
+        db.set_setting("theme", "paper").unwrap();
+        db.set_setting("flomo_mcp_token_fallback", "secret-access-token")
+            .unwrap();
+        db.set_setting("flomo_oauth_refresh_token_fallback", "secret-refresh-token")
+            .unwrap();
+
+        let public = get_public_settings(&db).unwrap();
+        assert_eq!(public.get("theme").map(String::as_str), Some("paper"));
+        assert!(!public.contains_key("flomo_mcp_token_fallback"));
+        assert!(!public.contains_key("flomo_oauth_refresh_token_fallback"));
+    }
+
+    #[test]
+    fn public_settings_reject_writing_internal_secret_keys() {
+        let db = FlomoDb::open_in_memory().unwrap();
+        db.set_setting("flomo_mcp_token_fallback", "original-secret")
+            .unwrap();
+
+        let err1 = set_public_setting(&db, "flomo_mcp_token_fallback", "tampered").unwrap_err();
+        assert!(matches!(err1, AppError::InvalidInput(_)));
+
+        let err2 =
+            set_public_setting(&db, "flomo_oauth_refresh_token_fallback", "tampered").unwrap_err();
+        assert!(matches!(err2, AppError::InvalidInput(_)));
+
+        let err3 =
+            set_public_setting(&db, " flomo_mcp_token_fallback ", "tampered").unwrap_err();
+        assert!(matches!(err3, AppError::InvalidInput(_)));
+
+        assert_eq!(
+            db.get_setting("flomo_mcp_token_fallback").unwrap().as_deref(),
+            Some("original-secret")
+        );
+
+        set_public_setting(&db, "theme", "ink").unwrap();
+        assert_eq!(db.get_setting("theme").unwrap().as_deref(), Some("ink"));
+    }
 }

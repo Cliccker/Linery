@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../../stores/useAppStore';
 import { api, extractErrorMessage } from '../../lib/tauri';
+import { shouldCancelUpdateOnClose } from '../../lib/documentGuard';
 import { APP_NAME, APP_VERSION, GITHUB_RELEASES_URL } from '../../lib/appInfo';
 import { Button, IconButton } from '../ui';
 import { ReleaseNotesMarkdown } from './ReleaseNotesMarkdown';
@@ -56,6 +57,7 @@ export function UpdateDialog({
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const dontRemindRef = useRef(false);
   const updateStartedRef = useRef(false);
+  const cancelRequestedRef = useRef(false);
 
   const [dontRemind, setDontRemind] = useState(false);
   const [updating, setUpdating] = useState(false);
@@ -80,6 +82,7 @@ export function UpdateDialog({
       setDontRemind(false);
       dontRemindRef.current = false;
       updateStartedRef.current = false;
+      cancelRequestedRef.current = false;
       setInstallError(null);
       setProgress(null);
       setShowDraftWarning(false);
@@ -117,11 +120,22 @@ export function UpdateDialog({
     setDontRemind(false);
   };
 
-  const handleClose = () => {
-    if (isLockedStage) return;
-    if (updating) {
+  const cancelDownloadIfActive = () => {
+    if (
+      shouldCancelUpdateOnClose({
+        updating,
+        isLockedStage,
+        alreadyCancelRequested: cancelRequestedRef.current,
+      })
+    ) {
+      cancelRequestedRef.current = true;
       api.updaterCancel().catch(() => {});
     }
+  };
+
+  const handleClose = () => {
+    if (isLockedStage) return;
+    cancelDownloadIfActive();
     commitDismissPreferenceIfNeeded();
     setOpen(false);
   };
@@ -143,6 +157,7 @@ export function UpdateDialog({
     }
 
     setShowDraftWarning(false);
+    cancelRequestedRef.current = false;
     setUpdating(true);
     updateStartedRef.current = true;
     setProgress({
@@ -157,6 +172,7 @@ export function UpdateDialog({
       await api.updaterInstall();
     } catch (err) {
       const msg = extractErrorMessage(err);
+      cancelRequestedRef.current = false;
       setUpdating(false);
       updateStartedRef.current = false;
       setProgress(null);
@@ -176,7 +192,7 @@ export function UpdateDialog({
   };
 
   const handleCancelDownload = () => {
-    api.updaterCancel().catch(() => {});
+    cancelDownloadIfActive();
   };
 
   const releaseUrl = info?.releaseUrl || GITHUB_RELEASES_URL;
@@ -203,6 +219,7 @@ export function UpdateDialog({
         }
       }}
       onClose={() => {
+        cancelDownloadIfActive();
         commitDismissPreferenceIfNeeded();
         setOpen(false);
       }}

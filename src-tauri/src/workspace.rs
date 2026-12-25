@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -73,6 +73,90 @@ fn should_skip_dir(name: &str) -> bool {
     name.starts_with('.') || IGNORED_DIRS.contains(&name)
 }
 
+fn should_skip_file(name: &str) -> bool {
+    name.starts_with('.')
+}
+
+fn normalize_canonical_path(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(s) = path.to_str() {
+            if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
+                return PathBuf::from(format!(r"\\{}", rest));
+            }
+            if let Some(rest) = s.strip_prefix(r"\\?\") {
+                let bytes = rest.as_bytes();
+                if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+                    return PathBuf::from(rest);
+                }
+            }
+        }
+    }
+    path
+}
+
+fn validate_entry_name<'a>(raw_name: &'a str, label: &str) -> AppResult<&'a str> {
+    let trimmed = raw_name.trim();
+    if trimmed.is_empty() {
+        return Err(AppError::InvalidInput(format!("请输入有效的{}", label)));
+    }
+    if trimmed == "." || trimmed == ".." {
+        return Err(AppError::InvalidInput(format!(
+            "{}无效，不支持使用 . 或 ..",
+            label
+        )));
+    }
+    if trimmed.ends_with('.') {
+        return Err(AppError::InvalidInput(format!(
+            "{}无效，末尾不支持使用英文句点",
+            label
+        )));
+    }
+    if trimmed.chars().any(|c| {
+        c.is_control()
+            || matches!(
+                c,
+                '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'
+            )
+    }) {
+        return Err(AppError::InvalidInput(format!(
+            "{}包含不支持的字符（如 / \\ : * ? \" < > |）",
+            label
+        )));
+    }
+    let mut comps = Path::new(trimmed).components();
+    match (comps.next(), comps.next()) {
+        (Some(Component::Normal(_)), None) => Ok(trimmed),
+        _ => Err(AppError::InvalidInput(format!(
+            "{}无效，仅支持单个文件或文件夹名称",
+            label
+        ))),
+    }
+}
+
+struct TempFileGuard {
+    path: PathBuf,
+    active: bool,
+}
+
+impl TempFileGuard {
+    fn new(path: PathBuf) -> Self {
+        Self { path, active: true }
+    }
+
+    fn disarm(&mut self) {
+        self.active = false;
+    }
+}
+
+impl Drop for TempFileGuard {
+    fn drop(&mut self) {
+        if self.active {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
 pub fn scan_workspace_tree(root: &Path, depth: usize) -> AppResult<Vec<FileTreeNode>> {
     if depth > 12 {
         return Ok(Vec::new());
@@ -103,7 +187,7 @@ pub fn scan_workspace_tree(root: &Path, depth: usize) -> AppResult<Vec<FileTreeN
                 is_dir: true,
                 children: Some(children),
             });
-        } else if meta.is_file() && is_markdown_file(&path) {
+        } else if meta.is_file() && !should_skip_file(&name) && is_markdown_file(&path) {
             files.push(FileTreeNode {
                 name,
                 path: path.to_string_lossy().to_string(),
@@ -127,7 +211,7 @@ pub fn open_workspace(path: &str) -> AppResult<WorkspaceSnapshot> {
             path
         )));
     }
-    let canonical = fs::canonicalize(&root).unwrap_or(root);
+    let canonical = normalize_canonical_path(fs::canonicalize(&root).unwrap_or(root));
     let root_name = canonical
         .file_name()
         .map(|s| s.to_string_lossy().to_string())
@@ -190,12 +274,19 @@ pub fn write_document_checked(
     if !force {
         if let Some(expected) = expected_modified_ms {
             if expected > 0 {
-                if let Some(actual) = stat_document_modified_ms(path) {
-                    if actual != expected {
+                match stat_document_modified_ms(path) {
+                    Some(actual) if actual != expected => {
                         return Err(AppError::Conflict(
                             "文件已被外部程序修改，已阻止自动覆盖以避免丢失内容".to_string(),
                         ));
                     }
+                    None => {
+                        return Err(AppError::Conflict(
+                            "文件已被外部移动或删除，已阻止自动重建，请选择强制覆盖或另存为副本"
+                                .to_string(),
+                        ));
+                    }
+                    Some(_) => {}
                 }
             }
         }
@@ -213,15 +304,15 @@ pub fn write_document_atomic(path: &str, content: &str) -> AppResult<SaveResult>
         fs::create_dir_all(parent)?;
     }
 
-    let tmp_name = format!(".linery-tmp-{}.md", Uuid::new_v4());
+    let tmp_name = format!(".linery-tmp-{}.tmp", Uuid::new_v4());
     let tmp_path = parent.join(tmp_name);
+    let mut temp_guard = TempFileGuard::new(tmp_path.clone());
     fs::write(&tmp_path, content.as_bytes())?;
 
-    // On Windows, fs::rename fails if target exists; remove/replace safely via rename fallback
-    if let Err(_) = fs::rename(&tmp_path, &target) {
-        fs::copy(&tmp_path, &target)?;
-        let _ = fs::remove_file(&tmp_path);
-    }
+    // Atomic replace: on Windows std::fs::rename uses MoveFileExW(MOVEFILE_REPLACE_EXISTING).
+    // If target is readonly or locked, fail cleanly and let TempFileGuard remove tmp_path.
+    fs::rename(&tmp_path, &target)?;
+    temp_guard.disarm();
 
     let modified_ms = fs::metadata(&target)
         .and_then(|m| m.modified())
@@ -236,18 +327,19 @@ pub fn write_document_atomic(path: &str, content: &str) -> AppResult<SaveResult>
 }
 
 pub fn create_file(parent_dir: &str, raw_name: &str) -> AppResult<DocumentPayload> {
-    let trimmed = raw_name.trim();
-    if trimmed.is_empty() || trimmed.contains('/') || trimmed.contains('\\') {
-        return Err(AppError::InvalidInput(
-            "文档名无效：名称为空或包含 /、\\ 字符".to_string(),
-        ));
-    }
-    let file_name = if trimmed.contains('.') {
+    let trimmed = validate_entry_name(raw_name, "文档名")?;
+    let file_name = if is_markdown_file(Path::new(trimmed)) {
         trimmed.to_string()
     } else {
         format!("{}.md", trimmed)
     };
-    let target = Path::new(parent_dir).join(&file_name);
+    let parent = Path::new(parent_dir);
+    let target = parent.join(&file_name);
+    if target.parent() != Some(parent) {
+        return Err(AppError::InvalidInput(
+            "文档路径超出当前文件夹范围".to_string(),
+        ));
+    }
     if target.exists() {
         return Err(AppError::InvalidInput(format!(
             "文档已存在：{}",
@@ -264,13 +356,14 @@ pub fn create_file(parent_dir: &str, raw_name: &str) -> AppResult<DocumentPayloa
 }
 
 pub fn create_folder(parent_dir: &str, raw_name: &str) -> AppResult<String> {
-    let trimmed = raw_name.trim();
-    if trimmed.is_empty() || trimmed.contains('/') || trimmed.contains('\\') {
+    let trimmed = validate_entry_name(raw_name, "文件夹名")?;
+    let parent = Path::new(parent_dir);
+    let target = parent.join(trimmed);
+    if target.parent() != Some(parent) {
         return Err(AppError::InvalidInput(
-            "文件夹名无效：名称为空或包含 /、\\ 字符".to_string(),
+            "文件夹路径超出当前目录范围".to_string(),
         ));
     }
-    let target = Path::new(parent_dir).join(trimmed);
     if target.exists() {
         return Err(AppError::InvalidInput(format!(
             "文件夹已存在：{}",
@@ -282,12 +375,7 @@ pub fn create_folder(parent_dir: &str, raw_name: &str) -> AppResult<String> {
 }
 
 pub fn rename_entry(old_path: &str, new_name: &str) -> AppResult<String> {
-    let trimmed = new_name.trim();
-    if trimmed.is_empty() || trimmed.contains('/') || trimmed.contains('\\') {
-        return Err(AppError::InvalidInput(
-            "新名称无效：名称为空或包含 /、\\ 字符".to_string(),
-        ));
-    }
+    let trimmed = validate_entry_name(new_name, "新名称")?;
     let src = PathBuf::from(old_path);
     if !src.exists() {
         return Err(AppError::InvalidInput(format!(
@@ -299,6 +387,11 @@ pub fn rename_entry(old_path: &str, new_name: &str) -> AppResult<String> {
         .parent()
         .ok_or_else(|| AppError::InvalidInput("无法重命名根目录".to_string()))?;
     let dst = parent.join(trimmed);
+    if dst.parent() != Some(parent) {
+        return Err(AppError::InvalidInput(
+            "目标路径超出当前文件夹范围".to_string(),
+        ));
+    }
     if dst.exists() {
         return Err(AppError::InvalidInput(format!(
             "目标名称已存在：{}",
@@ -363,5 +456,157 @@ mod tests {
 
         delete_entry(&renamed).unwrap();
         assert!(!Path::new(&renamed).exists());
+    }
+
+    #[test]
+    fn reject_invalid_and_drive_relative_entry_names() {
+        let dir = tempdir().unwrap();
+        let root_str = dir.path().to_string_lossy().to_string();
+        let valid_doc = create_file(&root_str, "valid.md").unwrap();
+
+        for bad in [
+            "",
+            "   ",
+            ".",
+            "..",
+            "C:escaped.md",
+            "C:escaped_dir",
+            "笔记:2026.md",
+            "bad*name.md",
+            "bad?name.md",
+            "bad<name>.md",
+            "bad|name.md",
+            "trailing.",
+            "sub/file.md",
+            "sub\\file.md",
+            "ctrl\x07char.md",
+        ] {
+            assert!(
+                matches!(create_file(&root_str, bad), Err(AppError::InvalidInput(_))),
+                "create_file should reject {:?}",
+                bad
+            );
+            assert!(
+                matches!(create_folder(&root_str, bad), Err(AppError::InvalidInput(_))),
+                "create_folder should reject {:?}",
+                bad
+            );
+            assert!(
+                matches!(
+                    rename_entry(&valid_doc.path, bad),
+                    Err(AppError::InvalidInput(_))
+                ),
+                "rename_entry should reject {:?}",
+                bad
+            );
+        }
+    }
+
+    #[test]
+    fn open_workspace_strips_windows_extended_prefix_and_matches_created_paths() {
+        let dir = tempdir().unwrap();
+        let root_str = dir.path().to_string_lossy().to_string();
+        let snap_initial = open_workspace(&root_str).unwrap();
+        assert!(!snap_initial.root_path.starts_with(r"\\?\"));
+
+        let doc = create_file(&snap_initial.root_path, "note.md").unwrap();
+        let snap = open_workspace(&root_str).unwrap();
+        assert!(!snap.root_path.starts_with(r"\\?\"));
+        assert_eq!(snap.tree.len(), 1);
+        assert_eq!(snap.tree[0].path, doc.path);
+        assert!(doc.path.starts_with(&snap.root_path));
+
+        #[cfg(windows)]
+        {
+            assert_eq!(
+                normalize_canonical_path(PathBuf::from(r"\\?\C:\Notes\demo")),
+                PathBuf::from(r"C:\Notes\demo")
+            );
+            assert_eq!(
+                normalize_canonical_path(PathBuf::from(r"\\?\UNC\server\share\Notes")),
+                PathBuf::from(r"\\server\share\Notes")
+            );
+        }
+    }
+
+    #[test]
+    fn write_document_atomic_cleans_up_temp_file_on_readonly_failure_and_hides_dot_files() {
+        let dir = tempdir().unwrap();
+        let root_str = dir.path().to_string_lossy().to_string();
+        let doc = create_file(&root_str, "locked.md").unwrap();
+        let locked_path = PathBuf::from(&doc.path);
+
+        // Mark target readonly
+        let mut perms = fs::metadata(&locked_path).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&locked_path, perms).unwrap();
+
+        let res = write_document_atomic(&doc.path, "# should fail");
+        assert!(res.is_err());
+
+        // Verify zero .linery-tmp-* files leaked on disk
+        let leaked: Vec<String> = fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|name| name.starts_with(".linery-tmp-"))
+            .collect();
+        assert!(leaked.is_empty(), "leaked temp files: {:?}", leaked);
+
+        // Verify hidden dot markdown files are excluded from workspace tree
+        fs::write(dir.path().join(".hidden.md"), "# hidden").unwrap();
+        fs::write(dir.path().join(".linery-tmp-legacy.md"), "# orphan").unwrap();
+        let snap = open_workspace(&root_str).unwrap();
+        let names: Vec<&str> = snap.tree.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(names, vec!["locked.md"]);
+
+        // Restore write permission so tempdir cleans up cleanly on Windows
+        let mut perms = fs::metadata(&locked_path).unwrap().permissions();
+        perms.set_readonly(false);
+        fs::set_permissions(&locked_path, perms).unwrap();
+    }
+
+    #[test]
+    fn write_document_checked_detects_external_deletion_unless_forced() {
+        let dir = tempdir().unwrap();
+        let root_str = dir.path().to_string_lossy().to_string();
+        let doc = create_file(&root_str, "deleted_target.md").unwrap();
+        assert!(doc.modified_ms > 0);
+
+        fs::remove_file(&doc.path).unwrap();
+        assert!(!Path::new(&doc.path).exists());
+
+        // Non-forced save must return Conflict and NOT recreate the file
+        let conflict =
+            write_document_checked(&doc.path, "# restored", Some(doc.modified_ms), false);
+        assert!(matches!(conflict, Err(AppError::Conflict(_))));
+        assert!(!Path::new(&doc.path).exists());
+
+        // Forced save must recreate the file
+        let forced =
+            write_document_checked(&doc.path, "# restored", Some(doc.modified_ms), true).unwrap();
+        assert_eq!(forced.bytes, "# restored".len());
+        assert_eq!(fs::read_to_string(&doc.path).unwrap(), "# restored");
+    }
+
+    #[test]
+    fn create_file_appends_md_for_dotted_titles_and_remains_visible() {
+        let dir = tempdir().unwrap();
+        let root_str = dir.path().to_string_lossy().to_string();
+
+        let doc1 = create_file(&root_str, "1. 第一章").unwrap();
+        let doc2 = create_file(&root_str, "2026.12.25 随笔").unwrap();
+        let doc3 = create_file(&root_str, "already.md").unwrap();
+
+        assert_eq!(doc1.name, "1. 第一章.md");
+        assert_eq!(doc2.name, "2026.12.25 随笔.md");
+        assert_eq!(doc3.name, "already.md");
+
+        let snap = open_workspace(&root_str).unwrap();
+        let names: Vec<&str> = snap.tree.iter().map(|n| n.name.as_str()).collect();
+        assert_eq!(names.len(), 3);
+        assert!(names.contains(&"1. 第一章.md"));
+        assert!(names.contains(&"2026.12.25 随笔.md"));
+        assert!(names.contains(&"already.md"));
     }
 }

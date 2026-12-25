@@ -18,8 +18,36 @@ export interface EnsureCanLeaveDeps {
   onConflictBlocked?: (conflictKind: 'modified' | 'deleted') => void;
 }
 
+export interface SaveSnapshotMeta {
+  savedRevision: number;
+  savedContent: string;
+}
+
+export interface SaveCompletionState {
+  currentFilePath: string | null;
+  currentFileName: string;
+  markdown: string;
+  docRevision: number;
+  isDirty: boolean;
+  isSaving: boolean;
+  lastSavedAt: string | null;
+  lastKnownModifiedMs: number | null;
+  externalConflict: DocumentConflictLike | null;
+}
+
+function stripWindowsVerbatimPrefix(p: string): string {
+  if (/^(?:\\\\\?\\|\/\/\?\/)unc[\\/]/i.test(p)) {
+    const sep = p.startsWith('\\\\') ? '\\\\' : '//';
+    return `${sep}${p.slice(8)}`;
+  }
+  if (p.startsWith('\\\\?\\') || p.startsWith('//?/')) {
+    return p.slice(4);
+  }
+  return p;
+}
+
 export function normalizePathForCompare(p: string): string {
-  return p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  return stripWindowsVerbatimPrefix(p).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
 }
 
 export function isSameOrChildPath(filePath: string, entryPath: string): boolean {
@@ -33,10 +61,53 @@ export function rebaseRenamedPath(filePath: string, oldPath: string, newPath: st
   const oNorm = normalizePathForCompare(oldPath);
   if (fNorm === oNorm) return newPath;
   if (fNorm.startsWith(`${oNorm}/`)) {
-    const suffix = filePath.slice(oldPath.replace(/[\\/]+$/, '').length);
+    const fStripped = stripWindowsVerbatimPrefix(filePath);
+    const oStripped = stripWindowsVerbatimPrefix(oldPath);
+    const suffix = fStripped.slice(oStripped.replace(/[\\/]+$/, '').length);
     return `${newPath.replace(/[\\/]+$/, '')}${suffix}`;
   }
   return null;
+}
+
+export function applyMarkSaved<T extends SaveCompletionState>(
+  state: T,
+  params: {
+    path?: string;
+    name?: string;
+    modifiedMs?: number | null;
+    savedAt: string;
+    snapshot?: SaveSnapshotMeta;
+  }
+): T {
+  const { path, name, modifiedMs, savedAt, snapshot } = params;
+
+  if (snapshot && state.docRevision !== snapshot.savedRevision) {
+    return {
+      ...state,
+      isSaving: false,
+    };
+  }
+
+  const hasNewerEdits = Boolean(snapshot && state.markdown !== snapshot.savedContent);
+
+  return {
+    ...state,
+    currentFilePath: path ?? state.currentFilePath,
+    currentFileName: name ?? state.currentFileName,
+    isDirty: hasNewerEdits,
+    isSaving: false,
+    lastSavedAt: savedAt,
+    lastKnownModifiedMs: modifiedMs !== undefined ? modifiedMs : state.lastKnownModifiedMs,
+    externalConflict: null,
+  };
+}
+
+export function shouldCancelUpdateOnClose(params: {
+  updating: boolean;
+  isLockedStage: boolean;
+  alreadyCancelRequested: boolean;
+}): boolean {
+  return params.updating && !params.isLockedStage && !params.alreadyCancelRequested;
 }
 
 export function computeRenameRebase(
