@@ -31,6 +31,7 @@ import { EditorContainer, type EditorHandle } from './components/Editor/EditorCo
 import { StatusBar } from './components/StatusBar';
 import { Button, IconButton } from './components/ui';
 import { BUILTIN_PLUGINS, getEnabledPlugins } from './plugins/registry';
+import { isSkinId, SKIN_SETTING_KEY } from './lib/skins';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 
 const ExportDialog = lazy(() =>
@@ -93,6 +94,7 @@ export default function App() {
   const setSessionHydrated = useAppStore((s) => s.setSessionHydrated);
   const setRecoveryNotice = useAppStore((s) => s.setRecoveryNotice);
   const setMode = useAppStore((s) => s.setMode);
+  const setSkin = useAppStore((s) => s.setSkin);
   const setPreferences = useAppStore((s) => s.setPreferences);
   const hydratePlugins = useAppStore((s) => s.hydratePlugins);
   const toggleMode = useAppStore((s) => s.toggleMode);
@@ -636,6 +638,11 @@ export default function App() {
         }
 
         // Hydrate unified app preferences
+        if (isSkinId(settings[SKIN_SETTING_KEY])) {
+          if (useAppStore.getState().skin !== settings[SKIN_SETTING_KEY]) {
+            setSkin(settings[SKIN_SETTING_KEY]);
+          }
+        }
         const prefPatch: Partial<typeof preferences> = {};
         if (settings['pref.defaultMode'] === 'source' || settings['pref.defaultMode'] === 'wysiwyg') {
           prefPatch.defaultMode = settings['pref.defaultMode'];
@@ -1016,13 +1023,14 @@ export default function App() {
   return (
     <div
       data-font={fontPreset}
+      data-focus={focusMode ? 'true' : 'false'}
       style={
         {
           '--editor-line-height': activeLineHeight,
           '--editor-page-width': `${activePageWidth}px`,
         } as CSSProperties
       }
-      className="h-screen w-screen flex flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--ink-primary)]"
+      className="h-screen w-screen flex flex-col overflow-hidden bg-[var(--bg-shell)] text-[var(--ink-primary)]"
     >
       <Topbar
         onNewFile={handleNewDraft}
@@ -1223,7 +1231,7 @@ export default function App() {
         <div
           role={toast.kind === 'error' ? 'alert' : 'status'}
           aria-live={toast.kind === 'error' ? 'assertive' : 'polite'}
-          className={`fixed bottom-10 right-4 z-50 max-w-sm flex items-start gap-2 pl-3 pr-2 py-2 rounded-lg text-[12.5px] bg-[var(--bg-elevated)] shadow-[var(--shadow-popover)] border ${
+          className={`fixed bottom-10 right-4 z-50 max-w-sm flex items-start gap-2 pl-3 pr-2 py-2 rounded-[var(--radius-md)] text-[12.5px] bg-[var(--bg-elevated)] shadow-[var(--shadow-popover)] border ${
             toast.kind === 'error'
               ? 'border-[var(--danger-border)] text-[var(--danger)]'
               : toast.kind === 'success'

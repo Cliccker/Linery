@@ -37,7 +37,7 @@ function renderInline(text: string, keyPrefix: string, depth = 0): ReactNode[] {
       nodes.push(
         <code
           key={key}
-          className="px-1.5 py-[1px] mx-[1px] rounded bg-[var(--bg-subtle)] border border-[var(--border-hairline)] font-mono text-[11.5px] text-[var(--ink-primary)]"
+          className="px-1.5 py-[1px] mx-[1px] rounded-[var(--radius-xs)] bg-[var(--bg-subtle)] border border-[var(--border-hairline)] font-mono text-[11.5px] text-[var(--ink-primary)]"
         >
           {token.slice(1, -1)}
         </code>
@@ -118,7 +118,7 @@ export function ReleaseNotesMarkdown({ markdown }: ReleaseNotesMarkdownProps) {
       blocks.push(
         <pre
           key={`b-${blockKey++}`}
-          className="rounded-lg bg-[var(--bg-subtle)] border border-[var(--border-hairline)] px-3 py-2 overflow-x-auto font-mono text-[11.5px] text-[var(--ink-primary)] leading-relaxed"
+          className="rounded-[var(--radius-md)] bg-[var(--bg-subtle)] border border-[var(--border-hairline)] px-3 py-2 overflow-x-auto font-mono text-[11.5px] text-[var(--ink-primary)] leading-relaxed"
         >
           <code>{codeLines.join('\n')}</code>
         </pre>
@@ -173,7 +173,7 @@ export function ReleaseNotesMarkdown({ markdown }: ReleaseNotesMarkdownProps) {
       blocks.push(
         <blockquote
           key={key}
-          className="border-l-2 border-[var(--accent)]/45 pl-3 py-0.5 text-[12px] text-[var(--ink-muted)] leading-relaxed"
+          className="border-l-2 border-[var(--accent)]/45 pl-3 py-0.5 text-[12px] text-[var(--ink-secondary)] leading-relaxed"
         >
           {renderInline(quoteLines.join(' '), key)}
         </blockquote>
@@ -242,7 +242,7 @@ export function ReleaseNotesMarkdown({ markdown }: ReleaseNotesMarkdownProps) {
     }
     const key = `b-${blockKey++}`;
     blocks.push(
-      <p key={key} className="leading-[1.68] text-[var(--ink-muted)] text-[12px]">
+      <p key={key} className="leading-[1.68] text-[var(--ink-secondary)] text-[12px]">
         {renderInline(paraLines.join(' '), key)}
       </p>
     );

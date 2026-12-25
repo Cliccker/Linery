@@ -160,7 +160,7 @@ export function ExportDialog() {
               data-selected={format === opt.id ? 'true' : undefined}
               aria-pressed={format === opt.id}
               onClick={() => setFormat(opt.id)}
-              className="ln-card-interactive p-2.5 rounded-lg text-left cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+              className="ln-card-interactive p-2.5 text-left cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
             >
               <div className="text-[13px] font-medium text-[var(--ink-primary)]">
                 {opt.label}
@@ -210,7 +210,7 @@ export function ExportDialog() {
 
         {/* PDF Engine picker */}
         {format === 'pdf' && (
-          <div className="p-3 rounded-lg bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] text-[12.5px]">
+          <div className="p-3 rounded-[var(--radius-lg)] bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] text-[12.5px]">
             {env && env.pdfEngines.length > 0 ? (
               <div className="flex items-center justify-between gap-3">
                 <label htmlFor={pdfEngineId} className="text-[var(--ink-secondary)]">

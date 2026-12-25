@@ -11,12 +11,26 @@
         margin: 0;
         background: light-dark(#faf8f4, #191816);
       }
+      html[data-skin="studio"],
+      html[data-skin="studio"] body {
+        background: light-dark(#eef1f5, #0e1116);
+      }
+      html[data-skin="editorial"],
+      html[data-skin="editorial"] body {
+        background: light-dark(#fdfcf9, #14161b);
+      }
     </style>
     <script>
       try {
         var saved = localStorage.getItem('linery-color-scheme') || localStorage.getItem('fullhouse-color-scheme');
         if (saved === 'light' || saved === 'dark') {
           document.querySelector('meta[name="color-scheme"]').content = saved;
+        }
+        var savedSkin = localStorage.getItem('linery-skin');
+        if (savedSkin === 'paper' || savedSkin === 'studio' || savedSkin === 'editorial') {
+          document.documentElement.dataset.skin = savedSkin;
+        } else {
+          document.documentElement.dataset.skin = 'paper';
         }
       } catch (e) {}
     </script>

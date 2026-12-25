@@ -36,7 +36,7 @@ export function StatusBar() {
 
   return (
     <footer
-      className={`h-[28px] shrink-0 flex items-center justify-between px-3 border-t border-[var(--border-hairline)] bg-[var(--bg-sidebar)] text-[11.5px] text-[var(--ink-secondary)] select-none transition-opacity duration-200 ${
+      className={`h-[28px] shrink-0 flex items-center justify-between px-3 border-t border-[var(--border-statusbar)] bg-[var(--bg-sidebar)] text-[11.5px] text-[var(--ink-secondary)] select-none transition-opacity duration-200 ${
         focusMode ? 'opacity-0 hover:opacity-100 focus-within:opacity-100' : 'opacity-100'
       }`}
     >
@@ -71,7 +71,7 @@ export function StatusBar() {
         <IconButton
           onClick={() => setFontPreset(fontPreset === 'serif' ? 'sans' : 'serif')}
           title="切换正文字体"
-          className="px-1.5 py-0.5 text-[11.5px] rounded-md"
+          className="px-1.5 py-0.5 text-[11.5px] rounded-[var(--radius-sm)]"
         >
           <Type className="w-3 h-3" aria-hidden="true" />
           <span>{fontPreset === 'serif' ? '衬线体' : '无衬线体'}</span>
@@ -80,7 +80,7 @@ export function StatusBar() {
         <IconButton
           onClick={cycleTheme}
           title={`切换主题（当前：${themeLabel}）`}
-          className="px-1.5 py-0.5 text-[11.5px] rounded-md"
+          className="px-1.5 py-0.5 text-[11.5px] rounded-[var(--radius-sm)]"
         >
           {theme === 'system' ? (
             <Monitor className="w-3 h-3" aria-hidden="true" />

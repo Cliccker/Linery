@@ -65,40 +65,42 @@ export const EditorContainer = forwardRef<EditorHandle>(function EditorContainer
   };
 
   return (
-    <main
-      onContextMenu={handleContextMenu}
-      className="relative flex-1 min-w-0 h-full overflow-hidden bg-[var(--bg-canvas)]"
-    >
-      <Suspense fallback={<div className="h-full w-full bg-[var(--bg-canvas)]" />}>
-        {mode === 'wysiwyg' ? (
-          <WysiwygEditor
-            ref={innerRef}
-            docKey={docKey}
-            initialMarkdown={markdown}
-            currentFilePath={currentFilePath}
-            onChange={(next) => updateMarkdown(next, true)}
-          />
-        ) : (
-          <SourceEditor
-            ref={innerRef}
-            docKey={docKey}
-            initialMarkdown={markdown}
-            onChange={(next) => updateMarkdown(next, true)}
+    <div className="ln-canvas-shell">
+      <main
+        onContextMenu={handleContextMenu}
+        className="ln-canvas-surface"
+      >
+        <Suspense fallback={<div className="h-full w-full bg-[var(--bg-canvas)]" />}>
+          {mode === 'wysiwyg' ? (
+            <WysiwygEditor
+              ref={innerRef}
+              docKey={docKey}
+              initialMarkdown={markdown}
+              currentFilePath={currentFilePath}
+              onChange={(next) => updateMarkdown(next, true)}
+            />
+          ) : (
+            <SourceEditor
+              ref={innerRef}
+              docKey={docKey}
+              initialMarkdown={markdown}
+              onChange={(next) => updateMarkdown(next, true)}
+            />
+          )}
+        </Suspense>
+
+        <TypographyAdjustOverlay />
+
+        {contextMenu && (
+          <EditorContextMenu
+            x={contextMenu.x}
+            y={contextMenu.y}
+            selectedText={contextMenu.selectedText}
+            pluginItems={contextMenu.pluginItems}
+            onClose={() => setContextMenu(null)}
           />
         )}
-      </Suspense>
-
-      <TypographyAdjustOverlay />
-
-      {contextMenu && (
-        <EditorContextMenu
-          x={contextMenu.x}
-          y={contextMenu.y}
-          selectedText={contextMenu.selectedText}
-          pluginItems={contextMenu.pluginItems}
-          onClose={() => setContextMenu(null)}
-        />
-      )}
-    </main>
+      </main>
+    </div>
   );
 });

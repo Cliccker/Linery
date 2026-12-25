@@ -227,7 +227,7 @@ export function UpdateDialog({
     >
       {/* Hero Header */}
       <div className="relative flex items-start gap-3.5 px-6 pt-5 pb-4 shrink-0">
-        <div className="w-11 h-11 rounded-xl bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] shadow-[0_1px_2px_var(--shadow-contact)] flex items-center justify-center shrink-0 overflow-hidden">
+        <div className="w-11 h-11 rounded-[var(--radius-lg)] bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] shadow-[0_1px_2px_var(--shadow-contact)] flex items-center justify-center shrink-0 overflow-hidden">
           <img
             src="/icon.png"
             alt=""
@@ -254,7 +254,7 @@ export function UpdateDialog({
               <span className="inline-flex items-center gap-1.5 font-mono text-[11.5px]">
                 <span className="text-[var(--ink-secondary)]">v{info.currentVersion}</span>
                 <ArrowRight className="w-3 h-3 text-[var(--ink-muted)]" aria-hidden="true" />
-                <span className="px-1.5 py-[1px] rounded-md bg-[var(--accent-soft)] border border-[var(--accent)]/25 text-[var(--accent)] font-semibold">
+                <span className="px-1.5 py-[1px] rounded-[var(--radius-sm)] bg-[var(--accent-soft)] border border-[var(--accent)]/25 text-[var(--accent)] font-semibold">
                   v{info.latestVersion}
                 </span>
               </span>
@@ -297,7 +297,7 @@ export function UpdateDialog({
           <div
             role="status"
             aria-live="polite"
-            className="flex flex-col items-center justify-center gap-2.5 py-7 rounded-xl bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] text-[var(--ink-secondary)]"
+            className="flex flex-col items-center justify-center gap-2.5 py-7 rounded-[var(--radius-lg)] bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] text-[var(--ink-secondary)]"
           >
             <Loader2 className="w-5 h-5 animate-spin text-[var(--accent)]" />
             <span className="text-[12.5px]">正在检查最新版本…</span>
@@ -314,7 +314,7 @@ export function UpdateDialog({
 
         {/* Already up to date */}
         {showUpToDateView && (
-          <div className="flex items-center gap-3 px-4 py-3.5 rounded-xl bg-[var(--sage-soft)] border border-[var(--sage-border)]">
+          <div className="flex items-center gap-3 px-4 py-3.5 rounded-[var(--radius-lg)] bg-[var(--sage-soft)] border border-[var(--sage-border)]">
             <CheckCircle2 className="w-5 h-5 text-[var(--sage)] shrink-0" />
             <div className="min-w-0">
               <p className="text-[13px] font-medium text-[var(--ink-primary)]">
@@ -331,7 +331,7 @@ export function UpdateDialog({
         {showAvailableView && info && (
           <>
             {info.notes && (
-              <div className="rounded-xl bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] overflow-hidden">
+              <div className="rounded-[var(--radius-lg)] bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] overflow-hidden">
                 <div className="flex items-center justify-between px-4 py-2 border-b border-[var(--border-hairline)]">
                   <span className="text-[11px] font-medium tracking-[0.04em] text-[var(--ink-secondary)]">
                     更新内容
@@ -352,11 +352,11 @@ export function UpdateDialog({
             )}
 
             {info.isPortable && !updating && (
-              <div className="flex items-start gap-2 px-3 py-2 rounded-lg bg-[var(--bg-subtle)]/60 border border-[var(--border-hairline)] text-[11.5px] text-[var(--ink-secondary)] leading-relaxed">
+              <div className="flex items-start gap-2 px-3 py-2 rounded-[var(--radius-md)] bg-[var(--bg-subtle)]/60 border border-[var(--border-hairline)] text-[11.5px] text-[var(--ink-secondary)] leading-relaxed">
                 <HardDrive className="w-3.5 h-3.5 text-[var(--ink-muted)] shrink-0 mt-0.5" aria-hidden="true" />
                 <span>
                   自动替换主程序并重启，同级{' '}
-                  <code className="px-1 py-[1px] rounded bg-[var(--bg-elevated)] border border-[var(--border-hairline)] font-mono text-[11px] text-[var(--ink-primary)]">
+                  <code className="px-1 py-[1px] rounded-[var(--radius-xs)] bg-[var(--bg-elevated)] border border-[var(--border-hairline)] font-mono text-[11px] text-[var(--ink-primary)]">
                     data
                   </code>{' '}
                   目录中的文稿与插件数据保持不变。
@@ -383,7 +383,7 @@ export function UpdateDialog({
 
             {/* Download / Verify / Install progress */}
             {updating && progress && (
-              <div className="rounded-xl bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] px-4 py-3 flex flex-col gap-2.5">
+              <div className="rounded-[var(--radius-lg)] bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] px-4 py-3 flex flex-col gap-2.5">
                 <div
                   role="status"
                   aria-live="polite"
@@ -437,7 +437,7 @@ export function UpdateDialog({
                   onChange={(e) => setDontRemind(e.target.checked)}
                   className="peer sr-only"
                 />
-                <span className="w-3.5 h-3.5 rounded-[4px] border border-[var(--border-strong)] bg-[var(--bg-elevated)] peer-checked:bg-[var(--accent)] peer-checked:border-[var(--accent)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--accent)] transition-colors flex items-center justify-center">
+                <span className="w-3.5 h-3.5 rounded-[var(--radius-xs)] border border-[var(--border-strong)] bg-[var(--bg-elevated)] peer-checked:bg-[var(--accent)] peer-checked:border-[var(--accent)] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--accent)] transition-colors flex items-center justify-center">
                   {dontRemind && (
                     <Check className="w-2.5 h-2.5 text-[var(--on-accent)] stroke-[3]" aria-hidden="true" />
                   )}

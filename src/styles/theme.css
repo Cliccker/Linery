@@ -21,16 +21,60 @@
   --bg-elevated: light-dark(#FFFFFF, #22201D);
   --bg-subtle: light-dark(#ECE7DE, #2A2724);
   --bg-active: light-dark(#E4DDD1, #332F2B);
+  --tree-active-bg: var(--bg-active);
+  --bg-shell: var(--bg-canvas);
+  --bg-topbar: var(--bg-canvas);
 
   /* Inks */
   --ink-primary: light-dark(#23211E, #E7E2D8);
   --ink-secondary: light-dark(#666057, #9E978C);
   --ink-muted: light-dark(#9A9389, #6E685F);
   --ink-disabled: light-dark(rgba(35, 33, 30, 0.42), rgba(231, 226, 216, 0.38));
+  --ink-active: var(--ink-primary);
+  --icon-active: var(--accent);
 
   /* Borders */
   --border-hairline: light-dark(rgba(35, 33, 30, 0.08), rgba(231, 226, 216, 0.09));
   --border-strong: light-dark(rgba(35, 33, 30, 0.17), rgba(231, 226, 216, 0.18));
+  --border-topbar: var(--border-hairline);
+  --border-sidebar: var(--border-hairline);
+  --border-statusbar: var(--border-hairline);
+
+  /* Layout & Geometry Tokens */
+  --topbar-height: 42px;
+  --canvas-inset-pad: 0px;
+  --canvas-inset-radius: 0px;
+  --canvas-inset-border: 0px solid transparent;
+  --canvas-inset-shadow: none;
+  --tree-active-border: transparent;
+  --tree-active-shadow: none;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-dialog: 12px;
+  --radius-pill: 9999px;
+  --radius-switch: 9999px;
+  --radius-switch-thumb: 9999px;
+
+  /* Editor Typography & Structural Accents */
+  --paper-frame-border: none;
+  --h1-size: 1.85rem;
+  --h1-weight: 650;
+  --h1-letter-spacing: -0.02em;
+  --h2-border-bottom: 1px solid var(--border-hairline);
+  --blockquote-bg: transparent;
+  --blockquote-border-left: 2.5px solid var(--accent);
+  --blockquote-border-other: 0px solid transparent;
+  --blockquote-shadow: none;
+  --blockquote-radius: 0px;
+  --blockquote-pad: 0.25em 0 0.25em 1.15em;
+  --blockquote-style: normal;
+  --focus-ring-color: color-mix(in oklab, var(--accent) 28%, transparent);
+  --editor-active-line-bg: light-dark(rgba(35, 33, 30, 0.035), rgba(231, 226, 216, 0.045));
+  --selection-bg: color-mix(in oklab, var(--accent) 22%, transparent);
+  --slider-track-bg: color-mix(in oklab, var(--border-strong) 62%, var(--ink-secondary));
 
   /* Interactive States */
   --bg-disabled: light-dark(rgba(35, 33, 30, 0.08), rgba(231, 226, 216, 0.10));
@@ -149,6 +193,57 @@
     var(--surface-rim-top),
     0 10px 28px var(--shadow-popover-ambient),
     0 2px 6px var(--shadow-popover-contact);
+
+  /* Material Surface Gradients & Borders (overrideable per skin) */
+  --btn-default-border-bottom: color-mix(in oklab, var(--border-strong) 80%, var(--ink-primary));
+  --btn-default-bg: linear-gradient(
+    180deg,
+    var(--bg-elevated) 0%,
+    color-mix(in oklab, var(--bg-elevated) 96%, var(--ink-primary)) 100%
+  );
+  --btn-default-bg-hover: linear-gradient(
+    180deg,
+    var(--bg-elevated) 0%,
+    var(--bg-subtle) 100%
+  );
+  --btn-primary-border: color-mix(in oklab, var(--accent) 84%, #000000);
+  --btn-primary-border-top: color-mix(in oklab, var(--accent) 92%, #ffffff);
+  --btn-primary-border-hover: color-mix(in oklab, var(--accent-hover) 84%, #000000);
+  --btn-primary-border-top-hover: color-mix(in oklab, var(--accent-hover) 90%, #ffffff);
+  --btn-primary-bg: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--accent) 91%, #ffffff) 0%,
+    var(--accent) 52%,
+    color-mix(in oklab, var(--accent) 92%, #000000) 100%
+  );
+  --btn-primary-bg-hover: linear-gradient(
+    180deg,
+    color-mix(in oklab, var(--accent-hover) 90%, #ffffff) 0%,
+    var(--accent-hover) 52%,
+    color-mix(in oklab, var(--accent-hover) 92%, #000000) 100%
+  );
+  --btn-primary-bg-active: color-mix(in oklab, var(--accent) 92%, #000000);
+  --switch-track-border: color-mix(in oklab, var(--border-strong) 78%, var(--ink-secondary));
+  --switch-thumb-bg: linear-gradient(
+    180deg,
+    light-dark(#FFFFFF, #E7E2D8) 0%,
+    color-mix(in oklab, light-dark(#FFFFFF, #E7E2D8) 94%, var(--ink-primary)) 100%
+  );
+  --segmented-active-bg: linear-gradient(
+    180deg,
+    var(--bg-elevated) 0%,
+    color-mix(in oklab, var(--bg-elevated) 96%, var(--ink-primary)) 100%
+  );
+  --input-border-top: color-mix(in oklab, var(--border-strong) 82%, var(--ink-primary));
+  --card-border-bottom: color-mix(in oklab, var(--border-hairline) 68%, var(--border-strong));
+}
+
+[data-focus="true"] {
+  --bg-shell: var(--bg-canvas);
+  --canvas-inset-pad: 0px;
+  --canvas-inset-radius: 0px;
+  --canvas-inset-border: 0px solid transparent;
+  --canvas-inset-shadow: none;
 }
 
 [data-font="sans"] {
@@ -179,7 +274,7 @@ body,
 }
 
 ::selection {
-  background-color: var(--accent-soft);
+  background-color: var(--selection-bg);
 }
 
 /* Accessible focus ring */
@@ -216,7 +311,7 @@ dialog.ln-dialog {
   margin: auto;
   padding: 0;
   border: 1px solid var(--border-strong);
-  border-radius: 12px;
+  border-radius: var(--radius-dialog);
   background: var(--bg-elevated);
   color: var(--ink-primary);
   box-shadow: var(--shadow-popover);
@@ -277,7 +372,7 @@ dialog.ln-dialog::backdrop {
   --crepe-color-surface-low: var(--bg-sidebar);
   --crepe-color-on-surface: var(--ink-primary);
   --crepe-color-on-surface-variant: var(--ink-secondary);
-  --crepe-color-outline: var(--border-strong);
+  --crepe-color-outline: var(--ink-secondary);
   --crepe-color-primary: var(--accent);
   --crepe-color-secondary: var(--bg-subtle);
   --crepe-color-on-secondary: var(--ink-primary);
@@ -286,12 +381,17 @@ dialog.ln-dialog::backdrop {
   --crepe-color-inline-code: var(--accent);
   --crepe-color-error: var(--danger);
   --crepe-color-hover: var(--bg-subtle);
-  --crepe-color-selected: var(--accent-soft);
+  --crepe-color-selected: var(--selection-bg);
   --crepe-color-inline-area: var(--bg-subtle);
 
   --crepe-font-title: var(--font-editor);
   --crepe-font-default: var(--font-editor);
   --crepe-font-code: var(--font-mono);
+}
+
+.ln-wysiwyg-host .milkdown :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .ln-wysiwyg-host .milkdown .ProseMirror {
@@ -303,13 +403,15 @@ dialog.ln-dialog::backdrop {
   font-size: 16.5px;
   line-height: var(--editor-line-height);
   color: var(--ink-primary);
+  border-left: var(--paper-frame-border);
+  border-right: var(--paper-frame-border);
 }
 
 .ln-wysiwyg-host .milkdown .ProseMirror h1 {
-  font-size: 1.85rem;
-  font-weight: 650;
+  font-size: var(--h1-size);
+  font-weight: var(--h1-weight);
   line-height: 1.32;
-  letter-spacing: -0.02em;
+  letter-spacing: var(--h1-letter-spacing);
   margin-top: 0.2em;
   margin-bottom: 0.9em;
 }
@@ -321,7 +423,7 @@ dialog.ln-dialog::backdrop {
   margin-top: 1.8em;
   margin-bottom: 0.65em;
   padding-bottom: 0.25em;
-  border-bottom: 1px solid var(--border-hairline);
+  border-bottom: var(--h2-border-bottom);
 }
 
 .ln-wysiwyg-host .milkdown .ProseMirror h3 {
@@ -338,10 +440,40 @@ dialog.ln-dialog::backdrop {
 }
 
 .ln-wysiwyg-host .milkdown .ProseMirror blockquote {
-  border-left: 2.5px solid var(--accent);
-  padding-left: 1.15em;
+  box-sizing: border-box;
+  background: var(--blockquote-bg);
+  border: var(--blockquote-border-other);
+  border-left: var(--blockquote-border-left);
+  box-shadow: var(--blockquote-shadow);
+  border-radius: var(--blockquote-radius);
+  padding: var(--blockquote-pad);
   color: var(--ink-secondary);
+  font-style: var(--blockquote-style);
   margin: 1.15em 0;
+}
+
+.ln-wysiwyg-host .milkdown .ProseMirror blockquote::before {
+  content: none;
+  display: none;
+}
+
+.ln-wysiwyg-host .milkdown .ProseMirror blockquote > p:last-child {
+  margin-bottom: 0;
+}
+
+.ln-wysiwyg-host .milkdown .milkdown-code-block {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+}
+
+.ln-wysiwyg-host .milkdown .milkdown-table-block th,
+.ln-wysiwyg-host .milkdown .milkdown-table-block td {
+  border-color: var(--border-strong);
+}
+
+.ln-wysiwyg-host .milkdown .ProseMirror hr {
+  background-color: var(--border-strong);
 }
 
 .ln-wysiwyg-host .milkdown .ProseMirror code {
@@ -349,7 +481,7 @@ dialog.ln-dialog::backdrop {
   font-size: 0.875em;
   background: var(--bg-subtle);
   padding: 0.12em 0.38em;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
 }
 
 .ln-wysiwyg-host .milkdown .ProseMirror pre code {
@@ -597,16 +729,20 @@ dialog.ln-dialog::backdrop {
   max-width: var(--editor-page-width);
   margin: 0 auto;
   caret-color: var(--accent);
+  border-left: var(--paper-frame-border);
+  border-right: var(--paper-frame-border);
+  padding-left: 16px;
+  padding-right: 16px;
 }
 
 .ln-source-host .cm-activeLine {
-  background-color: var(--accent-soft);
+  background-color: var(--editor-active-line-bg);
   border-radius: 4px;
 }
 
 .ln-source-host .cm-selectionBackground,
 .ln-source-host ::selection {
-  background-color: var(--accent-soft) !important;
+  background-color: var(--selection-bg) !important;
 }
 
 /* CodeMirror 6 Search & Replace Panel (Paper & Ink) */
@@ -642,7 +778,7 @@ dialog.ln-dialog::backdrop {
   background-color: var(--bg-canvas);
   color: var(--ink-primary);
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 3px 8px;
   font-family: var(--font-ui);
   font-size: 12.5px;
@@ -656,7 +792,7 @@ dialog.ln-dialog::backdrop {
 .ln-source-host .cm-panel.cm-search .cm-textfield:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: var(--surface-shadow-inset), 0 0 0 2px var(--accent-soft);
+  box-shadow: var(--surface-shadow-inset), 0 0 0 2px var(--focus-ring-color);
 }
 
 .ln-source-host .cm-panel.cm-search .cm-button {
@@ -664,7 +800,7 @@ dialog.ln-dialog::backdrop {
   background-image: none;
   color: var(--ink-primary);
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 3px 9px;
   font-family: var(--font-ui);
   font-size: 12px;
@@ -728,9 +864,9 @@ dialog.ln-dialog::backdrop {
 input[type="range"].ln-range {
   --slider-track-size: 4px;
   --slider-thumb-size: 15px;
-  --slider-track-radius: 999px;
-  --slider-thumb-radius: 50%;
-  --slider-track-color: var(--border-strong);
+  --slider-track-radius: var(--radius-switch);
+  --slider-thumb-radius: var(--radius-switch-thumb);
+  --slider-track-color: var(--slider-track-bg);
   --slider-fill-color: var(--accent);
   --slider-thumb-color: var(--accent);
   --slider-direction: to right;
@@ -786,7 +922,7 @@ input[type="range"].ln-range::-webkit-slider-thumb {
   border: 2px solid var(--bg-elevated);
   border-radius: var(--slider-thumb-radius);
   background: var(--slider-thumb-color);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  box-shadow: var(--surface-shadow-thumb);
   transition: transform 120ms ease, background-color 120ms ease;
 }
 
@@ -814,7 +950,7 @@ input[type="range"].ln-range::-moz-range-thumb {
   border: 2px solid var(--bg-elevated);
   border-radius: var(--slider-thumb-radius);
   background: var(--slider-thumb-color);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+  box-shadow: var(--surface-shadow-thumb);
   transition: transform 120ms ease, background-color 120ms ease;
 }
 
@@ -826,7 +962,7 @@ input[type="range"].ln-range:hover::-moz-range-thumb {
 input[type="range"].ln-range:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 /* Native <progress> bar per Modern Web Guidance + Tactile Recessed Track */
@@ -837,7 +973,7 @@ progress.ln-progress {
   container-type: inline-size;
   inline-size: 100%;
   block-size: 6px;
-  --progress-bar-radius: 999px;
+  --progress-bar-radius: var(--radius-switch);
   --progress-bar-indeterminate-size: 32%;
   --progress-bar-indeterminate-animation-duration: 1.5s;
   border-radius: var(--progress-bar-radius);
@@ -893,13 +1029,51 @@ progress.ln-progress::-moz-progress-bar {
    Tactile Top-Light UI Primitives (Distilled from Revue: 凸 / 凹 / 浮 / 平)
    ========================================================================== */
 @layer components {
+  /* ─── Editor Canvas Shell & Surface (supports inset floating sheets per skin) ─── */
+  .ln-canvas-shell {
+    flex: 1 1 0%;
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    padding: var(--canvas-inset-pad);
+    background: var(--bg-shell);
+    transition: padding var(--dur-fast) var(--ease-ink);
+  }
+
+  .ln-canvas-surface {
+    position: relative;
+    flex: 1 1 0%;
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg-canvas);
+    border-radius: var(--canvas-inset-radius);
+    border: var(--canvas-inset-border);
+    box-shadow: var(--canvas-inset-shadow);
+    transition:
+      border-radius var(--dur-fast) var(--ease-ink),
+      box-shadow var(--dur-fast) var(--ease-ink),
+      border-color var(--dur-fast) var(--ease-ink);
+  }
+
+  /* Active Tree / Nav Row (supports inverted selection in Editorial & floating pill in Studio) */
+  .ln-tree-item-active {
+    background: var(--tree-active-bg);
+    color: var(--ink-active);
+    border: 1px solid var(--tree-active-border);
+    box-shadow: var(--tree-active-shadow);
+    font-weight: 500;
+  }
+
   /* ─── Buttons (凸 — Raised Tactile Controls) ─── */
   .ln-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
-    border-radius: 8px;
+    border-radius: var(--radius-md);
     border: 1px solid transparent;
     font-family: var(--font-ui);
     font-weight: 500;
@@ -919,43 +1093,35 @@ progress.ln-progress::-moz-progress-bar {
     min-height: 26px;
     padding: 4px 10px;
     font-size: 11.5px;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
   }
 
   .ln-btn-sm {
     min-height: 30px;
     padding: 5px 12px;
     font-size: 12px;
-    border-radius: 7px;
+    border-radius: var(--radius-sm);
   }
 
   .ln-btn-md {
     min-height: 34px;
     padding: 7px 14px;
     font-size: 13px;
-    border-radius: 8px;
+    border-radius: var(--radius-md);
   }
 
   /* Default (Restrained raised paper surface) */
   .ln-btn-default {
     border-color: var(--border-strong);
-    border-bottom-color: color-mix(in oklab, var(--border-strong) 80%, var(--ink-primary));
-    background: linear-gradient(
-      180deg,
-      var(--bg-elevated) 0%,
-      color-mix(in oklab, var(--bg-elevated) 96%, var(--ink-primary)) 100%
-    );
+    border-bottom-color: var(--btn-default-border-bottom);
+    background: var(--btn-default-bg);
     color: var(--ink-primary);
     box-shadow: var(--btn-shadow-default);
   }
 
   .ln-btn-default:hover:not(:disabled) {
     border-color: color-mix(in oklab, var(--border-strong) 72%, var(--ink-primary));
-    background: linear-gradient(
-      180deg,
-      var(--bg-elevated) 0%,
-      var(--bg-subtle) 100%
-    );
+    background: var(--btn-default-bg-hover);
     box-shadow: var(--btn-shadow-default-hover);
     transform: translateY(-0.5px);
   }
@@ -968,33 +1134,23 @@ progress.ln-progress::-moz-progress-bar {
 
   /* Primary (Single top-light vertical micro-gradient + contact & ambient shadow) */
   .ln-btn-primary {
-    border-color: color-mix(in oklab, var(--accent) 84%, #000000);
-    border-top-color: color-mix(in oklab, var(--accent) 92%, #ffffff);
-    background: linear-gradient(
-      180deg,
-      color-mix(in oklab, var(--accent) 91%, #ffffff) 0%,
-      var(--accent) 52%,
-      color-mix(in oklab, var(--accent) 92%, #000000) 100%
-    );
+    border-color: var(--btn-primary-border);
+    border-top-color: var(--btn-primary-border-top);
+    background: var(--btn-primary-bg);
     color: var(--on-accent);
     box-shadow: var(--btn-shadow-primary);
   }
 
   .ln-btn-primary:hover:not(:disabled) {
-    border-color: color-mix(in oklab, var(--accent-hover) 84%, #000000);
-    border-top-color: color-mix(in oklab, var(--accent-hover) 90%, #ffffff);
-    background: linear-gradient(
-      180deg,
-      color-mix(in oklab, var(--accent-hover) 90%, #ffffff) 0%,
-      var(--accent-hover) 52%,
-      color-mix(in oklab, var(--accent-hover) 92%, #000000) 100%
-    );
+    border-color: var(--btn-primary-border-hover);
+    border-top-color: var(--btn-primary-border-top-hover);
+    background: var(--btn-primary-bg-hover);
     box-shadow: var(--btn-shadow-primary-hover);
     transform: translateY(-0.5px);
   }
 
   .ln-btn-primary:active:not(:disabled) {
-    background: color-mix(in oklab, var(--accent) 92%, #000000);
+    background: var(--btn-primary-bg-active);
     box-shadow: var(--btn-shadow-pressed);
     transform: translateY(1px);
   }
@@ -1100,7 +1256,7 @@ progress.ln-progress::-moz-progress-bar {
     justify-content: center;
     gap: 5px;
     border: 1px solid transparent;
-    border-radius: 7px;
+    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--ink-secondary);
     cursor: pointer;
@@ -1125,18 +1281,14 @@ progress.ln-progress::-moz-progress-bar {
 
   .ln-icon-btn-tactile {
     border-color: var(--border-strong);
-    border-bottom-color: color-mix(in oklab, var(--border-strong) 80%, var(--ink-primary));
-    background: linear-gradient(
-      180deg,
-      var(--bg-elevated) 0%,
-      color-mix(in oklab, var(--bg-elevated) 96%, var(--ink-primary)) 100%
-    );
+    border-bottom-color: var(--btn-default-border-bottom);
+    background: var(--btn-default-bg);
     box-shadow: var(--btn-shadow-default);
   }
 
   .ln-icon-btn-tactile:hover:not(:disabled) {
     border-color: color-mix(in oklab, var(--border-strong) 70%, var(--ink-primary));
-    background: linear-gradient(180deg, var(--bg-elevated) 0%, var(--bg-subtle) 100%);
+    background: var(--btn-default-bg-hover);
     box-shadow: var(--btn-shadow-default-hover);
     transform: translateY(-0.5px);
   }
@@ -1201,7 +1353,7 @@ progress.ln-progress::-moz-progress-bar {
     gap: 2px;
     padding: 2.5px;
     border: 1px solid var(--border-hairline);
-    border-radius: 8px;
+    border-radius: var(--radius-md);
     background: var(--bg-subtle);
     box-shadow: var(--surface-shadow-track);
   }
@@ -1212,7 +1364,7 @@ progress.ln-progress::-moz-progress-bar {
     justify-content: center;
     gap: 4px;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--ink-secondary);
     font-size: 12px;
@@ -1233,11 +1385,7 @@ progress.ln-progress::-moz-progress-bar {
 
   .ln-segmented-item[aria-checked="true"] {
     border-color: var(--border-hairline);
-    background: linear-gradient(
-      180deg,
-      var(--bg-elevated) 0%,
-      color-mix(in oklab, var(--bg-elevated) 96%, var(--ink-primary)) 100%
-    );
+    background: var(--segmented-active-bg);
     color: var(--ink-primary);
     box-shadow: var(--surface-shadow-thumb);
   }
@@ -1256,8 +1404,8 @@ progress.ln-progress::-moz-progress-bar {
     width: 36px;
     height: 20px;
     padding: 2px;
-    border: 1px solid var(--border-strong);
-    border-radius: 9999px;
+    border: 1px solid var(--switch-track-border);
+    border-radius: var(--radius-switch);
     background: var(--bg-subtle);
     box-shadow: var(--surface-shadow-track);
     cursor: pointer;
@@ -1276,12 +1424,8 @@ progress.ln-progress::-moz-progress-bar {
   .ln-switch-thumb {
     width: 14px;
     height: 14px;
-    border-radius: 9999px;
-    background: linear-gradient(
-      180deg,
-      light-dark(#FFFFFF, #E7E2D8) 0%,
-      color-mix(in oklab, light-dark(#FFFFFF, #E7E2D8) 94%, var(--ink-primary)) 100%
-    );
+    border-radius: var(--radius-switch-thumb);
+    background: var(--switch-thumb-bg);
     box-shadow: var(--surface-shadow-thumb);
     transition: transform var(--dur-fast) var(--ease-ink), background var(--dur-fast) var(--ease-ink);
   }
@@ -1303,8 +1447,8 @@ progress.ln-progress::-moz-progress-bar {
   .ln-select,
   .ln-textarea {
     border: 1px solid var(--border-strong);
-    border-top-color: color-mix(in oklab, var(--border-strong) 82%, var(--ink-primary));
-    border-radius: 8px;
+    border-top-color: var(--input-border-top);
+    border-radius: var(--radius-md);
     background: var(--bg-canvas);
     color: var(--ink-primary);
     box-shadow: var(--surface-shadow-inset);
@@ -1322,7 +1466,7 @@ progress.ln-progress::-moz-progress-bar {
     border-color: var(--accent);
     box-shadow:
       var(--surface-shadow-inset),
-      0 0 0 2px color-mix(in oklab, var(--accent) 26%, transparent);
+      0 0 0 2px var(--focus-ring-color);
   }
 
   .ln-input:disabled,
@@ -1337,8 +1481,8 @@ progress.ln-progress::-moz-progress-bar {
 
   .ln-input-wrap {
     border: 1px solid var(--border-strong);
-    border-top-color: color-mix(in oklab, var(--border-strong) 82%, var(--ink-primary));
-    border-radius: 8px;
+    border-top-color: var(--input-border-top);
+    border-radius: var(--radius-md);
     background: var(--bg-elevated);
     box-shadow: var(--surface-shadow-inset);
     transition:
@@ -1349,7 +1493,8 @@ progress.ln-progress::-moz-progress-bar {
   /* ─── Interactive Cards & Dropzone (卡片微浮 / 凹槽) ─── */
   .ln-card-interactive {
     border: 1px solid var(--border-hairline);
-    border-bottom-color: color-mix(in oklab, var(--border-hairline) 68%, var(--border-strong));
+    border-bottom-color: var(--card-border-bottom);
+    border-radius: var(--radius-lg);
     background: var(--bg-elevated);
     box-shadow: var(--surface-shadow-card);
     transition:
@@ -1383,7 +1528,7 @@ progress.ln-progress::-moz-progress-bar {
 
   .ln-dropzone {
     border: 1px dashed var(--border-strong);
-    border-radius: 10px;
+    border-radius: var(--radius-lg);
     background: color-mix(in oklab, var(--bg-subtle) 55%, var(--bg-canvas));
     box-shadow: var(--surface-shadow-inset);
   }
@@ -1391,7 +1536,7 @@ progress.ln-progress::-moz-progress-bar {
   /* ─── Floating Menus (浮) ─── */
   .ln-menu {
     border: 1px solid var(--border-strong);
-    border-radius: 10px;
+    border-radius: var(--radius-lg);
     background: var(--bg-elevated);
     color: var(--ink-primary);
     box-shadow: var(--shadow-popover);
@@ -1419,7 +1564,7 @@ progress.ln-progress::-moz-progress-bar {
     gap: 8px;
     padding: 6px 10px;
     border: 0;
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     background: transparent;
     color: var(--ink-primary);
     font-size: 12.5px;
@@ -1461,7 +1606,7 @@ progress.ln-progress::-moz-progress-bar {
 
   /* ─── Flat Read-Only Surfaces: Notices & Badges (平) ─── */
   .ln-notice {
-    border-radius: 8px;
+    border-radius: var(--radius-md);
     padding: 10px 12px;
     font-size: 12.5px;
     line-height: 1.55;
@@ -1496,7 +1641,7 @@ progress.ln-progress::-moz-progress-bar {
     display: inline-flex;
     align-items: center;
     padding: 1.5px 7px;
-    border-radius: 9999px;
+    border-radius: var(--radius-pill);
     border: 1px solid var(--border-hairline);
     background: var(--bg-subtle);
     color: var(--ink-secondary);
@@ -1543,6 +1688,26 @@ progress.ln-progress::-moz-progress-bar {
   dialog.ln-dialog {
     border: 1px solid CanvasText;
     box-shadow: none;
+  }
+
+  .ln-tree-item-active {
+    border: 2px solid Highlight;
+    box-shadow: none;
+  }
+
+  .ln-switch-thumb {
+    border: 1px solid CanvasText;
+    background: CanvasText;
+    box-shadow: none;
+  }
+
+  input[type="range"].ln-range,
+  progress.ln-progress {
+    appearance: auto;
+  }
+
+  .ln-scroll {
+    scrollbar-color: auto;
   }
 
   .ln-btn:disabled {

@@ -84,7 +84,7 @@ function FlomoAttachmentImage({
         role="img"
         aria-label={`${label}：${alt}`}
         title={localPath ?? url ?? alt}
-        className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-md border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[11.5px] text-[var(--ink-secondary)]"
+        className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-[var(--radius-md)] border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[11.5px] text-[var(--ink-secondary)]"
       >
         <ImageOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         <span className="truncate max-w-[160px]">{label}</span>
@@ -102,7 +102,7 @@ function FlomoAttachmentImage({
       alt={alt}
       loading="lazy"
       onError={() => setFailedKind(localPath && !url ? 'missing' : 'remote')}
-      className="max-h-28 rounded border border-[var(--border-hairline)] object-cover"
+      className="max-h-28 rounded-[var(--radius-sm)] border border-[var(--border-hairline)] object-cover"
     />
   );
 }
@@ -291,7 +291,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
   };
 
   return (
-    <aside className="w-[336px] shrink-0 h-full flex flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-sidebar)]">
+    <aside className="w-[336px] shrink-0 h-full flex flex-col border-l border-[var(--border-sidebar)] bg-[var(--bg-sidebar)]">
       {/* Header */}
       <div className="px-3 py-2.5 border-b border-[var(--border-hairline)] flex items-center justify-between">
         <div className="min-w-0">
@@ -319,7 +319,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
             onClick={() => openFlomoComposer('')}
             title="新建 flomo 卡片"
             aria-label="新建 flomo 卡片"
-            className="w-7 h-7 rounded-md"
+            className="w-7 h-7 rounded-[var(--radius-sm)]"
           >
             <Plus className="w-3.5 h-3.5" />
           </IconButton>
@@ -370,7 +370,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
             <IconButton
               onClick={() => setFlomoSearch('')}
               aria-label="清空搜索"
-              className="p-0.5 rounded"
+              className="p-0.5"
             >
               <X className="w-3 h-3" />
             </IconButton>
@@ -384,7 +384,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
               <button
                 type="button"
                 onClick={() => setFlomoSelectedTag(null)}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-[var(--accent)] text-[var(--on-accent)]"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--radius-pill)] text-[11px] bg-[var(--accent)] text-[var(--on-accent)]"
               >
                 <span>#{selectedTag}</span>
                 <X className="w-2.5 h-2.5" />
@@ -398,7 +398,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
                   key={t.tag}
                   type="button"
                   onClick={() => setFlomoSelectedTag(t.tag)}
-                  className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-active)] transition-colors"
+                  className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-[var(--radius-pill)] text-[11px] bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] hover:bg-[var(--bg-active)] transition-colors"
                 >
                   <Hash className="w-2.5 h-2.5 text-[var(--ink-muted)]" />
                   <span>{t.tag}</span>
@@ -420,7 +420,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
               <article
                 key={memo.id}
                 data-selected={isEditing ? 'true' : undefined}
-                className="ln-card-interactive group rounded-lg p-3"
+                className="ln-card-interactive group p-3"
               >
                 <div className="flex items-center justify-between gap-2 mb-1.5">
                   <time className="text-[11px] text-[var(--ink-secondary)] tabular-nums">
@@ -551,7 +551,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
                             key={tg}
                             type="button"
                             onClick={() => setFlomoSelectedTag(tg)}
-                            className="text-[11px] px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] hover:underline"
+                            className="text-[11px] px-1.5 py-0.5 rounded-[var(--radius-sm)] bg-[var(--accent-soft)] text-[var(--accent)] hover:underline"
                           >
                             #{tg}
                           </button>

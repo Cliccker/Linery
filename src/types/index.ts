@@ -176,6 +176,7 @@ export interface OutlineItem {
 export type EditorMode = 'wysiwyg' | 'source';
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type FontPreset = 'serif' | 'sans';
+export type { SkinId } from '../lib/skins';
 
 export type AsrLanguage = 'auto' | 'zh' | 'en' | 'yue' | 'ja' | 'ko';
 export type AsrOutputFormat = 'paragraphs' | 'timestamps';

@@ -9,6 +9,7 @@ import type {
   FontPreset,
   RecoveryNotice,
   SettingsTab,
+  SkinId,
   ThemePreference,
   UpdateCheckResult,
   UpdateDialogSource,
@@ -16,6 +17,7 @@ import type {
   WorkspaceSnapshot,
 } from '../types';
 import { applyMarkSaved, applyRebaseDocumentPath, type SaveSnapshotMeta } from '../lib/documentGuard';
+import { DEFAULT_SKIN_ID, isSkinId, SKIN_STORAGE_KEY } from '../lib/skins';
 
 export const DEFAULT_EDITOR_LINE_HEIGHT = 1.82;
 export const DEFAULT_EDITOR_PAGE_WIDTH = 720;
@@ -88,6 +90,7 @@ interface AppStore {
   leftSidebarTab: 'files' | 'outline';
   rightSidebarOpen: boolean;
   focusMode: boolean;
+  skin: SkinId;
   theme: ThemePreference;
   fontPreset: FontPreset;
   exportModalOpen: boolean;
@@ -154,6 +157,7 @@ interface AppStore {
   setRightSidebarOpen: (open: boolean) => void;
   toggleFocusMode: () => void;
   setFocusMode: (focus: boolean) => void;
+  setSkin: (skin: SkinId) => void;
   setTheme: (theme: ThemePreference) => void;
   setFontPreset: (preset: FontPreset) => void;
   setExportModalOpen: (open: boolean) => void;
@@ -232,6 +236,42 @@ function getInitialTheme(): ThemePreference {
   return 'system';
 }
 
+export function getInitialSkin(
+  storage?: Pick<Storage, 'getItem'> | null
+): SkinId {
+  try {
+    const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+    const saved = store?.getItem(SKIN_STORAGE_KEY);
+    if (isSkinId(saved)) return saved;
+  } catch {
+    // ignore
+  }
+  return DEFAULT_SKIN_ID;
+}
+
+export function applySkinToDocument(
+  skin: SkinId,
+  storage?: Pick<Storage, 'setItem' | 'removeItem'> | null
+) {
+  if (typeof document !== 'undefined') {
+    if (skin === DEFAULT_SKIN_ID) {
+      document.documentElement.dataset.skin = DEFAULT_SKIN_ID;
+    } else {
+      document.documentElement.dataset.skin = skin;
+    }
+  }
+  try {
+    const store = storage ?? (typeof localStorage !== 'undefined' ? localStorage : null);
+    if (skin === DEFAULT_SKIN_ID) {
+      store?.removeItem(SKIN_STORAGE_KEY);
+    } else {
+      store?.setItem(SKIN_STORAGE_KEY, skin);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 function getInitialFont(): FontPreset {
   try {
     const saved =
@@ -264,6 +304,10 @@ export function applyThemeToDocument(theme: ThemePreference) {
 let toastTimer: number | null = null;
 
 const INITIAL_MODE = getInitialMode();
+const INITIAL_SKIN = getInitialSkin();
+if (typeof document !== 'undefined') {
+  document.documentElement.dataset.skin = INITIAL_SKIN;
+}
 
 export const useAppStore = create<AppStore>((set, get) => ({
   workspace: null,
@@ -284,6 +328,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   leftSidebarTab: 'files',
   rightSidebarOpen: false,
   focusMode: false,
+  skin: INITIAL_SKIN,
   theme: getInitialTheme(),
   fontPreset: getInitialFont(),
   exportModalOpen: false,
@@ -381,6 +426,11 @@ export const useAppStore = create<AppStore>((set, get) => ({
   setRightSidebarOpen: (rightSidebarOpen) => set({ rightSidebarOpen }),
   toggleFocusMode: () => set((s) => ({ focusMode: !s.focusMode })),
   setFocusMode: (focusMode) => set({ focusMode }),
+  setSkin: (skin) => {
+    const normalized = isSkinId(skin) ? skin : DEFAULT_SKIN_ID;
+    applySkinToDocument(normalized);
+    set({ skin: normalized });
+  },
   setTheme: (theme) => {
     applyThemeToDocument(theme);
     set({ theme });

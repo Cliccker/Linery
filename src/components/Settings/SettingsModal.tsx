@@ -3,6 +3,7 @@ import { confirm } from '@tauri-apps/plugin-dialog';
 import { openUrl } from '@tauri-apps/plugin-opener';
 import {
   ArrowLeft,
+  Check,
   ChevronRight,
   Download,
   ExternalLink,
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../../stores/useAppStore';
 import { api, extractErrorMessage } from '../../lib/tauri';
+import { SKIN_DEFINITIONS, SKIN_SETTING_KEY, type SkinId } from '../../lib/skins';
 import { BUILTIN_PLUGINS, getEnabledPlugins } from '../../plugins/registry';
 import type { LineryPlugin, PluginLocalDataInfo } from '../../plugins/types';
 import {
@@ -99,6 +101,7 @@ interface SettingsModalProps {
 export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
   const open = useAppStore((s) => s.settingsModalOpen);
   const tab = useAppStore((s) => s.settingsTab);
+  const skin = useAppStore((s) => s.skin);
   const theme = useAppStore((s) => s.theme);
   const fontPreset = useAppStore((s) => s.fontPreset);
   const preferences = useAppStore((s) => s.preferences);
@@ -107,6 +110,7 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
 
   const setOpen = useAppStore((s) => s.setSettingsModalOpen);
   const setTab = useAppStore((s) => s.setSettingsTab);
+  const setSkin = useAppStore((s) => s.setSkin);
   const setTheme = useAppStore((s) => s.setTheme);
   const setFontPreset = useAppStore((s) => s.setFontPreset);
   const setPreferences = useAppStore((s) => s.setPreferences);
@@ -116,6 +120,7 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
 
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const disableDialogRef = useRef<HTMLDialogElement | null>(null);
+  const skinOptionRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const lastDetectedPandocPathRef = useRef<string | null>(null);
   const defaultModeId = useId();
   const autoSaveDelayId = useId();
@@ -210,6 +215,11 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
   const updatePref = <K extends keyof AppPreferences>(key: K, value: AppPreferences[K]) => {
     setPreferences({ [key]: value } as Partial<AppPreferences>);
     api.setSetting(`pref.${key}`, String(value)).catch(() => {});
+  };
+
+  const handleSelectSkin = (nextSkin: SkinId) => {
+    setSkin(nextSkin);
+    api.setSetting(SKIN_SETTING_KEY, nextSkin).catch(() => {});
   };
 
   const applyPluginToggle = (plugin: LineryPlugin, next: boolean) => {
@@ -336,15 +346,15 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                     setTab(item.id);
                     setSelectedPluginId(null);
                   }}
-                  className={`flex items-center gap-2 px-2.5 py-2 rounded-lg text-[13px] text-left transition-colors cursor-pointer ${
+                  className={`flex items-center gap-2 px-2.5 py-2 rounded-[var(--radius-md)] text-[13px] text-left transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
-                      : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]'
+                      ? 'ln-tree-item-active'
+                      : 'border border-transparent text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]'
                   }`}
                 >
                   <Icon
                     className={`w-4 h-4 shrink-0 ${
-                      active ? 'text-[var(--accent)]' : 'text-[var(--ink-muted)]'
+                      active ? 'text-[var(--icon-active)]' : 'text-[var(--ink-muted)]'
                     }`}
                   />
                   <span>{item.label}</span>
@@ -356,16 +366,209 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
           <div className="ln-scroll flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-5 text-[13px]">
             {tab === 'general' && (
               <>
-                <section className="flex flex-col gap-3">
+                <section className="flex flex-col gap-3.5">
                   <h2 className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
-                    纸墨外观
+                    界面外观
                   </h2>
 
-                  <div className="flex items-center justify-between gap-4">
+                  <div className="flex flex-col gap-2">
+                    <div>
+                      <div className="text-[var(--ink-primary)]">界面皮肤</div>
+                      <div className="text-[11.5px] text-[var(--ink-secondary)]">
+                        每套皮肤均适配浅色与深色模式，可在顶栏「视图」菜单随时切换
+                      </div>
+                    </div>
+
+                    <div
+                      role="radiogroup"
+                      aria-label="界面皮肤"
+                      className="grid grid-cols-3 gap-2.5"
+                    >
+                      {SKIN_DEFINITIONS.map((def, idx) => {
+                        const selected = skin === def.id;
+                        const ld = (l: string, d: string) => `light-dark(${l}, ${d})`;
+                        const pL = def.preview.light;
+                        const pD = def.preview.dark;
+                        return (
+                          <button
+                            key={def.id}
+                            ref={(el) => {
+                              skinOptionRefs.current[idx] = el;
+                            }}
+                            type="button"
+                            role="radio"
+                            aria-checked={selected}
+                            tabIndex={selected ? 0 : -1}
+                            data-selected={selected ? 'true' : 'false'}
+                            onClick={() => handleSelectSkin(def.id)}
+                            onKeyDown={(e) => {
+                              let nextIdx: number | null = null;
+                              if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+                                nextIdx = (idx + 1) % SKIN_DEFINITIONS.length;
+                              } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+                                nextIdx =
+                                  (idx - 1 + SKIN_DEFINITIONS.length) % SKIN_DEFINITIONS.length;
+                              } else if (e.key === 'Home') {
+                                nextIdx = 0;
+                              } else if (e.key === 'End') {
+                                nextIdx = SKIN_DEFINITIONS.length - 1;
+                              }
+                              if (nextIdx === null) return;
+                              e.preventDefault();
+                              const nextSkin = SKIN_DEFINITIONS[nextIdx];
+                              if (!nextSkin) return;
+                              handleSelectSkin(nextSkin.id);
+                              skinOptionRefs.current[nextIdx]?.focus();
+                            }}
+                            className="ln-card-interactive p-2 text-left flex flex-col gap-2 cursor-pointer"
+                          >
+                            {/* Miniature Live Light/Dark Preview */}
+                            <div
+                              aria-hidden="true"
+                              style={{
+                                background: ld(pL.shell, pD.shell),
+                                borderColor: ld(pL.border, pD.border),
+                                borderRadius: def.sharpCorners ? '2px' : '6px',
+                              }}
+                              className="w-full h-[66px] border overflow-hidden flex flex-col"
+                            >
+                              {/* Mini Topbar */}
+                              <div
+                                style={{
+                                  background: def.insetCanvas
+                                    ? ld(pL.sidebar, pD.sidebar)
+                                    : ld(pL.canvas, pD.canvas),
+                                  borderBottomColor: def.insetCanvas
+                                    ? 'transparent'
+                                    : ld(pL.border, pD.border),
+                                }}
+                                className="h-[12px] px-1.5 flex items-center justify-between border-b shrink-0"
+                              >
+                                <div className="flex items-center gap-1">
+                                  <span
+                                    style={{ background: ld(pL.inkMuted, pD.inkMuted) }}
+                                    className="w-2.5 h-1 rounded-full opacity-60"
+                                  />
+                                  <span
+                                    style={{ background: ld(pL.inkMuted, pD.inkMuted) }}
+                                    className="w-2.5 h-1 rounded-full opacity-40"
+                                  />
+                                </div>
+                                <span
+                                  style={{ background: ld(pL.accent, pD.accent) }}
+                                  className="w-1.5 h-1.5 rounded-full"
+                                />
+                              </div>
+
+                              {/* Mini Body */}
+                              <div className="flex-1 min-h-0 flex">
+                                <div
+                                  style={{
+                                    background: ld(pL.sidebar, pD.sidebar),
+                                    borderRightColor: def.insetCanvas
+                                      ? 'transparent'
+                                      : ld(pL.border, pD.border),
+                                  }}
+                                  className="w-[30%] border-r p-1 flex flex-col gap-1"
+                                >
+                                  <div
+                                    style={{
+                                      background: ld(pL.activeBg, pD.activeBg),
+                                      borderRadius: def.sharpCorners ? '1px' : '3px',
+                                    }}
+                                    className="h-2 w-full flex items-center px-0.5"
+                                  >
+                                    <span
+                                      style={{ background: ld(pL.activeInk, pD.activeInk) }}
+                                      className="w-3/4 h-[2px] opacity-85"
+                                    />
+                                  </div>
+                                  <span
+                                    style={{ background: ld(pL.inkMuted, pD.inkMuted) }}
+                                    className="w-4/5 h-[2px] opacity-45"
+                                  />
+                                  <span
+                                    style={{ background: ld(pL.inkMuted, pD.inkMuted) }}
+                                    className="w-3/5 h-[2px] opacity-35"
+                                  />
+                                </div>
+
+                                <div
+                                  className="flex-1 min-w-0 flex"
+                                  style={{ padding: def.insetCanvas ? '3px' : '0px' }}
+                                >
+                                  <div
+                                    style={{
+                                      background: ld(pL.canvas, pD.canvas),
+                                      borderColor: def.insetCanvas
+                                        ? ld(pL.border, pD.border)
+                                        : 'transparent',
+                                      borderRadius: def.insetCanvas ? '4px' : '0px',
+                                    }}
+                                    className={`flex-1 min-w-0 p-1.5 flex flex-col justify-center gap-1 ${
+                                      def.insetCanvas ? 'border' : ''
+                                    }`}
+                                  >
+                                    <div
+                                      style={{
+                                        borderBottomColor: def.doubleRule
+                                          ? ld(pL.border, pD.border)
+                                          : 'transparent',
+                                      }}
+                                      className={def.doubleRule ? 'pb-0.5 border-b-2 border-double' : ''}
+                                    >
+                                      <div
+                                        style={{ background: ld(pL.ink, pD.ink) }}
+                                        className="w-3/5 h-[3.5px] rounded-[1px]"
+                                      />
+                                    </div>
+                                    <div
+                                      style={{
+                                        borderLeftColor: ld(pL.accent, pD.accent),
+                                      }}
+                                      className="pl-1 border-l-2 flex flex-col gap-0.5"
+                                    >
+                                      <span
+                                        style={{ background: ld(pL.inkMuted, pD.inkMuted) }}
+                                        className="w-4/5 h-[2px] opacity-65"
+                                      />
+                                      <span
+                                        style={{ background: ld(pL.inkMuted, pD.inkMuted) }}
+                                        className="w-2/3 h-[2px] opacity-45"
+                                      />
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="min-w-0">
+                              <div className="flex items-center justify-between gap-1">
+                                <span className="text-[12.5px] font-semibold text-[var(--ink-primary)] truncate">
+                                  {def.name}
+                                </span>
+                                {selected && (
+                                  <Check
+                                    className="w-3.5 h-3.5 text-[var(--accent)] shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                              </div>
+                              <div className="text-[11px] text-[var(--ink-secondary)] leading-snug mt-0.5 line-clamp-2">
+                                {def.tagline}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-4 pt-1">
                     <div>
                       <div className="text-[var(--ink-primary)]">主题色彩</div>
                       <div className="text-[11.5px] text-[var(--ink-secondary)]">
-                        默认跟随系统切换浅色与深色纸墨主题
+                        默认跟随系统切换浅色与深色模式
                       </div>
                     </div>
                     <SegmentedControl
@@ -627,11 +830,11 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                       </Button>
                     </div>
 
-                    <div className="rounded-xl p-4 bg-[var(--bg-sidebar)] border border-[var(--border-hairline)]">
+                    <div className="rounded-[var(--radius-lg)] p-4 bg-[var(--bg-sidebar)] border border-[var(--border-hairline)]">
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-start gap-3 min-w-0">
                           <div
-                            className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
+                            className={`w-9 h-9 rounded-[var(--radius-md)] border flex items-center justify-center shrink-0 mt-0.5 transition-colors ${
                               isEnabled
                                 ? 'bg-[var(--accent-soft)] border-[var(--accent)]/25 text-[var(--accent)]'
                                 : 'bg-[var(--bg-canvas)] border-[var(--border-hairline)] text-[var(--ink-muted)]'
@@ -679,7 +882,7 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                             <SettingsSection />
                           </Suspense>
                         ) : (
-                          <div className="mt-3 pt-3 border-t border-[var(--border-hairline)] text-[12px] text-[var(--ink-muted)]">
+                          <div className="mt-3 pt-3 border-t border-[var(--border-hairline)] text-[12px] text-[var(--ink-secondary)]">
                             启用右上角开关后，即可配置该插件的详细选项。
                           </div>
                         )
@@ -687,13 +890,13 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                     </div>
 
                     {selectedPlugin.getLocalDataInfo && (
-                      <div className="rounded-xl px-4 py-3 bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] flex items-center justify-between gap-3">
+                      <div className="rounded-[var(--radius-lg)] px-4 py-3 bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] flex items-center justify-between gap-3">
                         <div className="min-w-0">
                           <div className="text-[12.5px] font-medium text-[var(--ink-primary)] flex items-center gap-1.5">
                             <HardDrive className="w-3.5 h-3.5 text-[var(--ink-secondary)]" />
                             <span>本地数据占用</span>
                           </div>
-                          <div className="text-[11.5px] text-[var(--ink-muted)] mt-0.5 tabular-nums">
+                          <div className="text-[11.5px] text-[var(--ink-secondary)] mt-0.5 tabular-nums">
                             {localInfo ? localInfo.summary : '正在读取…'}
                           </div>
                         </div>
@@ -751,15 +954,15 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                       return (
                         <div
                           key={plugin.id}
-                          className="rounded-xl px-3.5 py-3 bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] hover:border-[var(--border-strong)] transition-colors flex items-center justify-between gap-3"
+                          className="rounded-[var(--radius-lg)] px-3.5 py-3 bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] hover:border-[var(--border-strong)] transition-colors flex items-center justify-between gap-3"
                         >
                           <button
                             type="button"
                             onClick={() => setSelectedPluginId(plugin.id)}
-                            className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+                            className="flex-1 min-w-0 flex items-center gap-3 text-left cursor-pointer rounded-[var(--radius-md)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
                           >
                             <div
-                              className={`w-9 h-9 rounded-lg border flex items-center justify-center shrink-0 transition-colors ${
+                              className={`w-9 h-9 rounded-[var(--radius-md)] border flex items-center justify-center shrink-0 transition-colors ${
                                 isEnabled
                                   ? 'bg-[var(--accent-soft)] border-[var(--accent)]/25 text-[var(--accent)]'
                                   : 'bg-[var(--bg-canvas)] border-[var(--border-hairline)] text-[var(--ink-muted)]'
@@ -815,7 +1018,7 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                     常用编辑与窗口操作快捷键一览。
                   </p>
                 </div>
-                <div className="rounded-lg border border-[var(--border-hairline)] overflow-hidden">
+                <div className="rounded-[var(--radius-lg)] border border-[var(--border-hairline)] overflow-hidden">
                   {[
                     ...SHORTCUTS,
                     ...getEnabledPlugins(enabledPlugins).flatMap((p) => p.shortcuts ?? []),
@@ -827,7 +1030,7 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                       }`}
                     >
                       <span className="text-[var(--ink-secondary)]">{row.desc}</span>
-                      <kbd className="px-2 py-0.5 rounded bg-[var(--bg-subtle)] border border-[var(--border-hairline)] text-[11.5px] font-mono text-[var(--ink-primary)]">
+                      <kbd className="px-2 py-0.5 rounded-[var(--radius-xs)] bg-[var(--bg-subtle)] border border-[var(--border-hairline)] text-[11.5px] font-mono text-[var(--ink-primary)]">
                         {row.keys}
                       </kbd>
                     </div>
@@ -848,7 +1051,7 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                 </div>
 
                 {/* Version & Updates Card */}
-                <div className="rounded-xl p-4 bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] flex flex-col gap-3">
+                <div className="rounded-[var(--radius-lg)] p-4 bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] flex flex-col gap-3">
                   <div className="flex items-center justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
@@ -897,7 +1100,7 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                 </div>
 
                 {/* Author & Open-Source License Card */}
-                <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] overflow-hidden divide-y divide-[var(--border-hairline)] text-[12.5px]">
+                <div className="rounded-[var(--radius-lg)] border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] overflow-hidden divide-y divide-[var(--border-hairline)] text-[12.5px]">
                   <div className="flex items-center justify-between gap-4 px-4 py-3">
                     <span className="text-[var(--ink-secondary)]">作者</span>
                     <button

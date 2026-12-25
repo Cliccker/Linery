@@ -73,7 +73,7 @@ export function TypographyAdjustOverlay() {
       <section
         role="region"
         aria-label="调节行距与页宽"
-        className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 w-[min(460px,calc(100%-32px))] rounded-xl bg-[var(--bg-elevated)] border border-[var(--border-strong)] shadow-[var(--shadow-popover)] px-4 py-3.5 select-none"
+        className="absolute bottom-5 left-1/2 -translate-x-1/2 z-30 w-[min(460px,calc(100%-32px))] rounded-[var(--radius-dialog)] bg-[var(--bg-elevated)] border border-[var(--border-strong)] shadow-[var(--shadow-popover)] px-4 py-3.5 select-none"
       >
         <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-[var(--border-hairline)]">
           <div className="flex items-center gap-2 min-w-0">

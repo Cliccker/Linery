@@ -18,6 +18,7 @@ import {
   Loader2,
   Maximize2,
   Minimize2,
+  Palette,
   PanelLeft,
   PanelRight,
   Puzzle,
@@ -29,6 +30,8 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { useAppStore } from '../stores/useAppStore';
+import { api } from '../lib/tauri';
+import { SKIN_DEFINITIONS, SKIN_SETTING_KEY } from '../lib/skins';
 import { getEnabledPlugins } from '../plugins/registry';
 import type { LineryPlugin } from '../plugins/types';
 import { IconButton, SegmentedControl, type SegmentedOption } from './ui';
@@ -112,12 +115,14 @@ export function Topbar({
   const isDirty = useAppStore((s) => s.isDirty);
   const isSaving = useAppStore((s) => s.isSaving);
   const mode = useAppStore((s) => s.mode);
+  const skin = useAppStore((s) => s.skin);
   const leftSidebarOpen = useAppStore((s) => s.leftSidebarOpen);
   const focusMode = useAppStore((s) => s.focusMode);
   const enabledPlugins = useAppStore((s) => s.enabledPlugins);
 
   const toggleLeftSidebar = useAppStore((s) => s.toggleLeftSidebar);
   const setMode = useAppStore((s) => s.setMode);
+  const setSkin = useAppStore((s) => s.setSkin);
   const toggleFocusMode = useAppStore((s) => s.toggleFocusMode);
   const setExportModalOpen = useAppStore((s) => s.setExportModalOpen);
   const openSettingsModal = useAppStore((s) => s.openSettingsModal);
@@ -256,7 +261,7 @@ export function Topbar({
 
   return (
     <header
-      className={`h-[42px] shrink-0 grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-2.5 border-b border-[var(--border-hairline)] bg-[var(--bg-canvas)] select-none transition-opacity duration-200 ${
+      className={`h-[var(--topbar-height)] shrink-0 grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-2.5 border-b border-[var(--border-topbar)] bg-[var(--bg-topbar)] select-none transition-opacity duration-200 ${
         focusMode ? 'opacity-0 hover:opacity-100 focus-within:opacity-100' : 'opacity-100'
       }`}
     >
@@ -532,6 +537,45 @@ export function Topbar({
                   />
                 ) : null
               )}
+
+              <div className="my-1 border-t border-[var(--border-hairline)]" role="separator" />
+
+              <div className="px-2.5 pt-1 pb-0.5 text-[11px] font-medium text-[var(--ink-secondary)]">
+                界面皮肤
+              </div>
+
+              {SKIN_DEFINITIONS.map((skinDef) => {
+                const selected = skin === skinDef.id;
+                return (
+                  <button
+                    key={skinDef.id}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={selected}
+                    onClick={() =>
+                      runMenuAction(() => {
+                        setSkin(skinDef.id);
+                        api.setSetting(SKIN_SETTING_KEY, skinDef.id).catch(() => {});
+                      })
+                    }
+                    className="ln-menu-item"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Palette
+                        className="w-3.5 h-3.5 text-[var(--ink-muted)]"
+                        aria-hidden="true"
+                      />
+                      <span>{skinDef.name}</span>
+                    </span>
+                    {selected && (
+                      <Check
+                        className="w-3.5 h-3.5 text-[var(--accent)]"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                );
+              })}
 
               <div className="my-1 border-t border-[var(--border-hairline)]" role="separator" />
 

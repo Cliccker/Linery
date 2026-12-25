@@ -64,7 +64,7 @@ export function QuickSwitcher({ onSelectFile }: QuickSwitcherProps) {
         切换文档
       </h1>
       <div className="p-2 border-b border-[var(--border-hairline)]">
-        <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] transition-colors focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
+        <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-[var(--radius-md)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] transition-colors focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--focus-ring-color)]">
           <Search className="w-4 h-4 text-[var(--ink-muted)] shrink-0" aria-hidden="true" />
           <input
             autoFocus
@@ -123,7 +123,7 @@ export function QuickSwitcher({ onSelectFile }: QuickSwitcherProps) {
                 onSelectFile(f.path);
                 setOpen(false);
               }}
-              className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-left text-[13px] transition-colors ${
+              className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-[var(--radius-md)] text-left text-[13px] transition-colors ${
                 idx === activeIdx
                   ? 'bg-[var(--accent-soft)] text-[var(--ink-primary)]'
                   : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]'
