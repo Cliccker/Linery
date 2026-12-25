@@ -8,8 +8,52 @@ use uuid::Uuid;
 use crate::error::{AppError, AppResult};
 
 pub const RECOVERY_FILENAME: &str = "recovery-snapshot.json";
-#[cfg(test)]
-const RECOVERY_SCHEMA_VERSION: u32 = 1;
+pub const RECOVERY_SCHEMA_VERSION: u32 = 1;
+
+/// Serializes recovery snapshot persistence and clearing, rejecting stale out-of-order IPC calls.
+#[derive(Debug, Default)]
+pub struct RecoveryCoordinator {
+    last_seq: u64,
+}
+
+impl RecoveryCoordinator {
+    pub fn save(
+        &mut self,
+        app_data: &Path,
+        snapshot: &RecoverySnapshot,
+        seq: Option<u64>,
+    ) -> AppResult<bool> {
+        if let Some(s) = seq {
+            if s <= self.last_seq {
+                tracing::debug!(
+                    "Ignoring stale recovery snapshot save (seq={}, last_seq={})",
+                    s,
+                    self.last_seq
+                );
+                return Ok(false);
+            }
+            self.last_seq = s;
+        }
+        save_recovery_snapshot(app_data, snapshot)?;
+        Ok(true)
+    }
+
+    pub fn clear(&mut self, app_data: &Path, seq: Option<u64>) -> AppResult<bool> {
+        if let Some(s) = seq {
+            if s <= self.last_seq {
+                tracing::debug!(
+                    "Ignoring stale recovery snapshot clear (seq={}, last_seq={})",
+                    s,
+                    self.last_seq
+                );
+                return Ok(false);
+            }
+            self.last_seq = s;
+        }
+        clear_recovery_snapshot(app_data)?;
+        Ok(true)
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -82,7 +126,19 @@ pub fn load_recovery_snapshot(app_data: &Path) -> Option<RecoverySnapshot> {
     }
     match fs::read_to_string(&target) {
         Ok(raw) => match serde_json::from_str::<RecoverySnapshot>(&raw) {
-            Ok(snapshot) => Some(snapshot),
+            Ok(snapshot) => {
+                if snapshot.version != RECOVERY_SCHEMA_VERSION {
+                    tracing::warn!(
+                        "Ignoring recovery snapshot with unsupported version {} (expected {}) at {:?}",
+                        snapshot.version,
+                        RECOVERY_SCHEMA_VERSION,
+                        target
+                    );
+                    None
+                } else {
+                    Some(snapshot)
+                }
+            }
             Err(err) => {
                 tracing::warn!(
                     "Ignoring corrupted recovery snapshot at {:?}: {}",
@@ -163,5 +219,96 @@ mod tests {
         let dir = tempdir().unwrap();
         fs::write(recovery_snapshot_path(dir.path()), "{not valid json").unwrap();
         assert_eq!(load_recovery_snapshot(dir.path()), None);
+    }
+
+    #[test]
+    fn unsupported_schema_version_degrades_safely_to_none() {
+        let dir = tempdir().unwrap();
+        for bad_version in [0u32, 2, 99] {
+            let mut snap = sample_snapshot("# Future or invalid version", None);
+            snap.version = bad_version;
+            save_recovery_snapshot(dir.path(), &snap).unwrap();
+            assert_eq!(
+                load_recovery_snapshot(dir.path()),
+                None,
+                "version {} should be rejected",
+                bad_version
+            );
+        }
+    }
+
+    #[test]
+    fn non_utf8_snapshot_degrades_safely_to_none() {
+        let dir = tempdir().unwrap();
+        fs::write(recovery_snapshot_path(dir.path()), [0xff, 0xfe, 0x00, 0x80]).unwrap();
+        assert_eq!(load_recovery_snapshot(dir.path()), None);
+    }
+
+    #[test]
+    fn save_failure_cleans_up_temp_file() {
+        let dir = tempdir().unwrap();
+        // Create a directory at the target file path so fs::rename fails
+        fs::create_dir(recovery_snapshot_path(dir.path())).unwrap();
+        let snap = sample_snapshot("# Should fail rename", None);
+        let res = save_recovery_snapshot(dir.path(), &snap);
+        assert!(res.is_err(), "rename onto an existing directory must fail");
+
+        let leaked: Vec<String> = fs::read_dir(dir.path())
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|name| name.starts_with(".linery-recovery-tmp-"))
+            .collect();
+        assert!(leaked.is_empty(), "temp file leaked after error: {:?}", leaked);
+    }
+
+    #[test]
+    fn large_content_and_unicode_paths_round_trip() {
+        let dir = tempdir().unwrap();
+        let large_content = "# 长文测试\n\n".to_string() + &"这是一段用于压力测试的中文正文内容。\n".repeat(4000);
+        let special_path = "D:\\我的笔记 (2026)\\草稿 #1 [终版].md";
+        let snap = RecoverySnapshot {
+            version: RECOVERY_SCHEMA_VERSION,
+            file_path: Some(special_path.to_string()),
+            file_name: "草稿 #1 [终版].md".to_string(),
+            content: large_content.clone(),
+            base_modified_ms: Some(1_700_123_456_789),
+            is_dirty: true,
+            saved_at_ms: 1_700_123_459_999,
+        };
+        save_recovery_snapshot(dir.path(), &snap).unwrap();
+        let loaded = load_recovery_snapshot(dir.path()).unwrap();
+        assert_eq!(loaded, snap);
+        assert_eq!(loaded.content.len(), large_content.len());
+    }
+
+    #[test]
+    fn coordinator_rejects_stale_out_of_order_writes_and_clears() {
+        let dir = tempdir().unwrap();
+        let mut coord = RecoveryCoordinator::default();
+
+        let snap1 = sample_snapshot("# Draft v1", None);
+        let snap2 = sample_snapshot("# Draft v2", Some("D:\\Notes\\a.md"));
+
+        // Save seq=1 succeeds
+        assert!(coord.save(dir.path(), &snap1, Some(1)).unwrap());
+        assert_eq!(load_recovery_snapshot(dir.path()), Some(snap1.clone()));
+
+        // Clear seq=2 succeeds
+        assert!(coord.clear(dir.path(), Some(2)).unwrap());
+        assert_eq!(load_recovery_snapshot(dir.path()), None);
+
+        // Stale save seq=1 (or duplicate seq=2) is rejected and does NOT resurrect snapshot
+        assert!(!coord.save(dir.path(), &snap1, Some(1)).unwrap());
+        assert!(!coord.save(dir.path(), &snap1, Some(2)).unwrap());
+        assert_eq!(load_recovery_snapshot(dir.path()), None);
+
+        // Newer save seq=3 succeeds
+        assert!(coord.save(dir.path(), &snap2, Some(3)).unwrap());
+        assert_eq!(load_recovery_snapshot(dir.path()), Some(snap2.clone()));
+
+        // Stale clear seq=2 is rejected and does NOT wipe newer snapshot
+        assert!(!coord.clear(dir.path(), Some(2)).unwrap());
+        assert_eq!(load_recovery_snapshot(dir.path()), Some(snap2));
     }
 }

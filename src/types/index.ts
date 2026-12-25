@@ -24,6 +24,15 @@ export interface SaveResult {
   bytes: number;
 }
 
+export type LocalAssetErrorReason = 'missing' | 'unsaved_document' | 'invalid_path';
+
+export interface ResolvedLocalAsset {
+  rawSrc: string;
+  exists: boolean;
+  resolvedPath: string | null;
+  reason: LocalAssetErrorReason | string | null;
+}
+
 export interface PandocEnvInfo {
   available: boolean;
   path: string | null;

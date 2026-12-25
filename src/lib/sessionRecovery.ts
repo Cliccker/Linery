@@ -65,18 +65,24 @@ export async function resolveStartupSession(
     }
   };
 
+  const validRecoverySnapshot =
+    recoverySnapshot && recoverySnapshot.version === RECOVERY_SNAPSHOT_VERSION
+      ? recoverySnapshot
+      : null;
+
   // Priority 1: Unexpected interruption left a dirty recovery snapshot
-  if (recoverySnapshot && recoverySnapshot.isDirty) {
-    if (!recoverySnapshot.filePath) {
+  if (validRecoverySnapshot && validRecoverySnapshot.isDirty) {
+    const snapshotFilePath = validRecoverySnapshot.filePath?.trim() || null;
+    if (!snapshotFilePath) {
       return {
         path: null,
-        name: recoverySnapshot.fileName || DEFAULT_DRAFT_NAME,
-        content: recoverySnapshot.content,
+        name: validRecoverySnapshot.fileName || DEFAULT_DRAFT_NAME,
+        content: validRecoverySnapshot.content,
         modifiedMs: null,
         isDirty: true,
         recoveryNotice: {
           kind: 'draft',
-          savedAtMs: recoverySnapshot.savedAtMs,
+          savedAtMs: validRecoverySnapshot.savedAtMs,
         },
         clearRecoverySnapshot: false,
         clearLastOpenedFile: false,
@@ -85,9 +91,9 @@ export async function resolveStartupSession(
       };
     }
 
-    const diskDoc = await safeRead(recoverySnapshot.filePath);
+    const diskDoc = await safeRead(snapshotFilePath);
     if (diskDoc) {
-      if (diskDoc.content === recoverySnapshot.content) {
+      if (diskDoc.content === validRecoverySnapshot.content) {
         return {
           path: diskDoc.path,
           name: diskDoc.name,
@@ -102,22 +108,26 @@ export async function resolveStartupSession(
         };
       }
 
+      const validBaseModifiedMs =
+        validRecoverySnapshot.baseModifiedMs !== null &&
+        validRecoverySnapshot.baseModifiedMs > 0
+          ? validRecoverySnapshot.baseModifiedMs
+          : null;
+
       const diskChangedExternally =
-        recoverySnapshot.baseModifiedMs !== null &&
-        recoverySnapshot.baseModifiedMs > 0 &&
-        diskDoc.modifiedMs !== recoverySnapshot.baseModifiedMs;
+        validBaseModifiedMs !== null && diskDoc.modifiedMs !== validBaseModifiedMs;
 
       return {
         path: diskDoc.path,
         name: diskDoc.name,
-        content: recoverySnapshot.content,
-        modifiedMs: recoverySnapshot.baseModifiedMs ?? diskDoc.modifiedMs,
+        content: validRecoverySnapshot.content,
+        modifiedMs: validBaseModifiedMs ?? diskDoc.modifiedMs,
         isDirty: true,
         recoveryNotice: {
           kind: 'file',
           filePath: diskDoc.path,
           diskChangedExternally,
-          savedAtMs: recoverySnapshot.savedAtMs,
+          savedAtMs: validRecoverySnapshot.savedAtMs,
         },
         clearRecoverySnapshot: false,
         clearLastOpenedFile: false,
@@ -129,14 +139,14 @@ export async function resolveStartupSession(
     // Original local file was moved or deleted externally while Linery was closed
     return {
       path: null,
-      name: recoverySnapshot.fileName || DEFAULT_DRAFT_NAME,
-      content: recoverySnapshot.content,
+      name: validRecoverySnapshot.fileName || DEFAULT_DRAFT_NAME,
+      content: validRecoverySnapshot.content,
       modifiedMs: null,
       isDirty: true,
       recoveryNotice: {
         kind: 'missing-file',
-        originalPath: recoverySnapshot.filePath,
-        savedAtMs: recoverySnapshot.savedAtMs,
+        originalPath: snapshotFilePath,
+        savedAtMs: validRecoverySnapshot.savedAtMs,
       },
       clearRecoverySnapshot: false,
       clearLastOpenedFile: true,

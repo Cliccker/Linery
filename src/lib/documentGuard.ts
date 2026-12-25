@@ -4,11 +4,16 @@ export interface DocumentConflictLike {
   kind: 'modified' | 'deleted';
 }
 
+export interface DocumentRecoveryNoticeLike {
+  kind: 'draft' | 'file' | 'missing-file';
+}
+
 export interface DocumentGuardState {
   currentFilePath: string | null;
   currentFileName: string;
   isDirty: boolean;
   externalConflict: DocumentConflictLike | null;
+  recoveryNotice?: DocumentRecoveryNoticeLike | null;
 }
 
 export interface EnsureCanLeaveDeps {
@@ -16,6 +21,7 @@ export interface EnsureCanLeaveDeps {
   saveCurrentDocument: () => Promise<boolean>;
   promptUnsavedDraft: (fileName: string) => Promise<UnsavedDraftChoice>;
   onConflictBlocked?: (conflictKind: 'modified' | 'deleted') => void;
+  onFileRecoveryBlocked?: () => void;
 }
 
 export interface SaveSnapshotMeta {
@@ -127,12 +133,26 @@ export function computeRenameRebase(
 }
 
 export function applyRebaseDocumentPath<
-  T extends { currentFilePath: string | null; currentFileName: string },
+  T extends {
+    currentFilePath: string | null;
+    currentFileName: string;
+    recoveryNotice?:
+      | { kind: 'draft'; savedAtMs: number }
+      | { kind: 'file'; filePath: string; diskChangedExternally: boolean; savedAtMs: number }
+      | { kind: 'missing-file'; originalPath: string; savedAtMs: number }
+      | null;
+  },
 >(state: T, path: string, name?: string): T {
+  const nextRecoveryNotice =
+    state.recoveryNotice?.kind === 'file'
+      ? { ...state.recoveryNotice, filePath: path }
+      : state.recoveryNotice;
+
   return {
     ...state,
     currentFilePath: path,
     currentFileName: name ?? state.currentFileName,
+    ...(state.recoveryNotice !== undefined ? { recoveryNotice: nextRecoveryNotice } : {}),
   };
 }
 
@@ -143,6 +163,11 @@ export async function ensureCanLeaveCurrentDocument(
 
   if (state.externalConflict) {
     deps.onConflictBlocked?.(state.externalConflict.kind);
+    return false;
+  }
+
+  if (state.recoveryNotice?.kind === 'file') {
+    deps.onFileRecoveryBlocked?.();
     return false;
   }
 

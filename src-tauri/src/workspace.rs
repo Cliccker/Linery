@@ -57,6 +57,15 @@ pub struct SaveResult {
     pub bytes: usize,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolvedLocalAsset {
+    pub raw_src: String,
+    pub exists: bool,
+    pub resolved_path: Option<String>,
+    pub reason: Option<String>,
+}
+
 fn system_time_to_ms(t: SystemTime) -> u64 {
     t.duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
@@ -512,6 +521,159 @@ pub fn delete_entry(path: &str) -> AppResult<()> {
     Ok(())
 }
 
+fn percent_decode_str(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hi = (bytes[i + 1] as char).to_digit(16);
+            let lo = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(h), Some(l)) = (hi, lo) {
+                out.push(((h << 4) | l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| input.to_string())
+}
+
+fn strip_query_and_fragment(input: &str) -> &str {
+    let end = input
+        .find(|c| c == '?' || c == '#')
+        .unwrap_or(input.len());
+    &input[..end]
+}
+
+fn is_absolute_local_path(s: &str) -> bool {
+    if Path::new(s).is_absolute() {
+        return true;
+    }
+    let bytes = s.as_bytes();
+    if bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'/' || bytes[2] == b'\\')
+    {
+        return true;
+    }
+    s.starts_with(r"\\") || s.starts_with("//")
+}
+
+fn push_unique_candidate(out: &mut Vec<PathBuf>, candidate: PathBuf) {
+    if !out.contains(&candidate) {
+        out.push(candidate);
+    }
+}
+
+/// Resolve a single local image/asset reference from Markdown without emitting backend IO errors.
+/// Supports relative paths (`./`, `../`, Windows backslashes), URL-encoded paths (`%20`, CJK),
+/// query/fragment stripping, `file://` URLs, and absolute local paths.
+pub fn resolve_local_asset(base_file_path: Option<&str>, raw_src: &str) -> ResolvedLocalAsset {
+    let trimmed = raw_src.trim();
+    let unwrapped = trimmed
+        .strip_prefix('<')
+        .and_then(|s| s.strip_suffix('>'))
+        .unwrap_or(trimmed)
+        .trim();
+
+    if unwrapped.is_empty() {
+        return ResolvedLocalAsset {
+            raw_src: raw_src.to_string(),
+            exists: false,
+            resolved_path: None,
+            reason: Some("invalid_path".to_string()),
+        };
+    }
+
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    let mut requires_saved_doc = false;
+
+    if unwrapped.len() >= 7 && unwrapped[..7].eq_ignore_ascii_case("file://") {
+        let parsed = url::Url::parse(unwrapped)
+            .ok()
+            .and_then(|u| u.to_file_path().ok());
+        if let Some(p) = parsed {
+            push_unique_candidate(&mut candidates, p);
+        } else {
+            return ResolvedLocalAsset {
+                raw_src: raw_src.to_string(),
+                exists: false,
+                resolved_path: None,
+                reason: Some("invalid_path".to_string()),
+            };
+        }
+    } else {
+        let stripped = strip_query_and_fragment(unwrapped);
+        let decoded_full = percent_decode_str(unwrapped);
+        let decoded_stripped = percent_decode_str(stripped);
+
+        let variants = [
+            unwrapped,
+            stripped,
+            decoded_full.as_str(),
+            decoded_stripped.as_str(),
+        ];
+
+        for variant in variants {
+            if variant.is_empty() {
+                continue;
+            }
+            if is_absolute_local_path(variant) {
+                push_unique_candidate(&mut candidates, PathBuf::from(variant));
+            } else if let Some(base_dir) = base_file_path
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .and_then(|s| Path::new(s).parent())
+                .filter(|p| !p.as_os_str().is_empty())
+            {
+                let rel = PathBuf::from(variant);
+                push_unique_candidate(&mut candidates, base_dir.join(rel));
+            } else {
+                requires_saved_doc = true;
+            }
+        }
+    }
+
+    for candidate in candidates {
+        if candidate.is_file() {
+            let canonical = normalize_canonical_path(fs::canonicalize(&candidate).unwrap_or(candidate));
+            return ResolvedLocalAsset {
+                raw_src: raw_src.to_string(),
+                exists: true,
+                resolved_path: Some(canonical.to_string_lossy().to_string()),
+                reason: None,
+            };
+        }
+    }
+
+    let reason = if requires_saved_doc {
+        "unsaved_document"
+    } else {
+        "missing"
+    };
+
+    ResolvedLocalAsset {
+        raw_src: raw_src.to_string(),
+        exists: false,
+        resolved_path: None,
+        reason: Some(reason.to_string()),
+    }
+}
+
+pub fn resolve_local_assets(
+    base_file_path: Option<&str>,
+    raw_sources: &[String],
+) -> Vec<ResolvedLocalAsset> {
+    raw_sources
+        .iter()
+        .map(|src| resolve_local_asset(base_file_path, src))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -755,5 +917,76 @@ mod tests {
 
         std::thread::sleep(Duration::from_millis(180));
         assert_eq!(fires.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn resolve_local_asset_handles_relative_encoded_parent_absolute_and_missing_paths() {
+        let dir = tempdir().unwrap();
+        let notes_dir = dir.path().join("notes");
+        let assets_dir = notes_dir.join("assets");
+        let shared_dir = dir.path().join("shared");
+        fs::create_dir_all(&assets_dir).unwrap();
+        fs::create_dir_all(&shared_dir).unwrap();
+
+        let doc_path = notes_dir.join("chapter1.md");
+        fs::write(&doc_path, "# Test").unwrap();
+        let doc_path_str = doc_path.to_string_lossy().to_string();
+
+        let cjk_space_img = assets_dir.join("结果 1.png");
+        fs::write(&cjk_space_img, b"fake-png").unwrap();
+        let shared_img = shared_dir.join("diagram.png");
+        fs::write(&shared_img, b"fake-png").unwrap();
+
+        // 1. Percent-encoded CJK + space with query/fragment
+        let r_encoded = resolve_local_asset(
+            Some(&doc_path_str),
+            "./assets/%E7%BB%93%E6%9E%9C%201.png?v=2#center",
+        );
+        assert!(r_encoded.exists, "expected encoded image to resolve: {:?}", r_encoded);
+        assert_eq!(r_encoded.reason, None);
+        assert!(r_encoded
+            .resolved_path
+            .as_deref()
+            .unwrap()
+            .ends_with("结果 1.png"));
+
+        // 2. Parent-relative path (`../shared/diagram.png`)
+        let r_parent = resolve_local_asset(Some(&doc_path_str), "../shared/diagram.png");
+        assert!(r_parent.exists);
+        assert!(r_parent
+            .resolved_path
+            .as_deref()
+            .unwrap()
+            .ends_with("diagram.png"));
+
+        // 3. Direct absolute path and file:// URL
+        let abs_str = shared_img.to_string_lossy().to_string();
+        let r_abs = resolve_local_asset(None, &abs_str);
+        assert!(r_abs.exists);
+
+        let file_url = url::Url::from_file_path(&shared_img).unwrap().to_string();
+        let r_file_url = resolve_local_asset(None, &file_url);
+        assert!(r_file_url.exists);
+
+        // 4. Missing file returns exists=false with reason="missing" (no error)
+        let r_missing = resolve_local_asset(Some(&doc_path_str), "./assets/nonexistent.png");
+        assert!(!r_missing.exists);
+        assert_eq!(r_missing.resolved_path, None);
+        assert_eq!(r_missing.reason.as_deref(), Some("missing"));
+
+        // 5. Directory path is not treated as an existing image file
+        let r_dir = resolve_local_asset(Some(&doc_path_str), "./assets");
+        assert!(!r_dir.exists);
+        assert_eq!(r_dir.reason.as_deref(), Some("missing"));
+
+        // 6. Relative path in an unsaved draft returns reason="unsaved_document"
+        let r_unsaved = resolve_local_asset(None, "./assets/结果 1.png");
+        assert!(!r_unsaved.exists);
+        assert_eq!(r_unsaved.reason.as_deref(), Some("unsaved_document"));
+
+        // 7. Empty input returns reason="invalid_path"
+        let r_empty = resolve_local_asset(Some(&doc_path_str), "   ");
+        assert!(!r_empty.exists);
+        assert_eq!(r_empty.reason.as_deref(), Some("invalid_path"));
     }
 }

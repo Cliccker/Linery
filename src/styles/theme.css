@@ -357,6 +357,221 @@ dialog.ln-dialog::backdrop {
   padding: 0;
 }
 
+/* Milkdown Image Block & Inline Image — Paper & Ink polish + graceful missing-image fallback */
+.ln-wysiwyg-host .milkdown .milkdown-image-block > .image-wrapper img {
+  border-radius: 6px;
+}
+
+.ln-wysiwyg-host .milkdown .milkdown-image-block .image-wrapper .operation {
+  top: 10px;
+  right: 10px;
+  gap: 8px;
+}
+
+.ln-wysiwyg-host .milkdown .milkdown-image-block .image-wrapper .operation > .operation-item {
+  width: 28px;
+  height: 28px;
+  padding: 5px;
+  border-radius: 7px;
+  background: var(--bg-elevated);
+  color: var(--ink-secondary);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--btn-shadow-default);
+  opacity: 0.92;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    background-color var(--dur-fast) var(--ease-ink),
+    color var(--dur-fast) var(--ease-ink),
+    border-color var(--dur-fast) var(--ease-ink);
+}
+
+.ln-wysiwyg-host .milkdown .milkdown-image-block .image-wrapper .operation > .operation-item:hover {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  opacity: 1;
+}
+
+.ln-wysiwyg-host .milkdown .milkdown-image-block .image-wrapper .operation > .operation-item svg {
+  width: 15px;
+  height: 15px;
+}
+
+.ln-wysiwyg-host .milkdown .milkdown-image-block > .image-wrapper[data-ln-image-error="true"] {
+  width: 100%;
+  min-width: 0;
+  justify-content: stretch;
+}
+
+.ln-wysiwyg-host .milkdown .milkdown-image-block > .image-wrapper[data-ln-image-error="true"] > img,
+.ln-wysiwyg-host .milkdown .milkdown-image-block > .image-wrapper[data-ln-image-error="true"] > .image-resize-handle {
+  display: none !important;
+}
+
+.ln-wysiwyg-host .milkdown .milkdown-image-block.selected > .image-wrapper[data-ln-image-error="true"]::before {
+  border-radius: 10px;
+  pointer-events: none;
+}
+
+.ln-wysiwyg-host .milkdown .ln-image-fallback {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 48px 16px 18px;
+  border-radius: 10px;
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-sidebar);
+  box-shadow: var(--surface-shadow-inset);
+  font-family: var(--font-ui);
+  color: var(--ink-primary);
+  text-align: left;
+  user-select: none;
+}
+
+.ln-wysiwyg-host .milkdown .ln-image-fallback-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.ln-wysiwyg-host .milkdown .ln-image-fallback-body {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ln-wysiwyg-host .milkdown .ln-image-fallback-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.ln-wysiwyg-host .milkdown .ln-image-fallback-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--ink-primary);
+}
+
+.ln-wysiwyg-host .milkdown .ln-image-fallback-alt {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 1px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-subtle);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+
+.ln-wysiwyg-host .milkdown .ln-image-fallback-detail {
+  margin: 0 !important;
+  font-size: 12px;
+  line-height: 1.5 !important;
+  color: var(--ink-secondary);
+}
+
+.ln-wysiwyg-host .milkdown .ln-image-fallback-footer {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ln-wysiwyg-host .milkdown .ln-image-fallback-path {
+  max-width: min(100%, 420px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-hairline);
+  border-radius: 5px;
+  padding: 2px 7px;
+}
+
+.ln-wysiwyg-host .milkdown .ln-image-fallback-retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 26px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--ink-primary);
+  font-family: var(--font-ui);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.2;
+  cursor: pointer;
+  box-shadow: var(--btn-shadow-default);
+  transition:
+    background-color var(--dur-fast) var(--ease-ink),
+    border-color var(--dur-fast) var(--ease-ink),
+    box-shadow var(--dur-fast) var(--ease-ink),
+    transform var(--dur-fast) var(--ease-ink);
+}
+
+.ln-wysiwyg-host .milkdown .ln-image-fallback-retry:hover {
+  background: var(--bg-subtle);
+  box-shadow: var(--btn-shadow-default-hover);
+  transform: translateY(-0.5px);
+}
+
+.ln-wysiwyg-host .milkdown .ln-image-fallback-retry:active {
+  background: var(--bg-active);
+  box-shadow: var(--btn-shadow-pressed);
+  transform: translateY(1px);
+}
+
+.ln-wysiwyg-host .milkdown .milkdown-image-inline[data-ln-image-error="true"] > img.image-inline {
+  display: none !important;
+}
+
+.ln-wysiwyg-host .milkdown .ln-inline-image-fallback {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 8px;
+  border-radius: 6px;
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: 1.5;
+  vertical-align: baseline;
+  max-width: 100%;
+}
+
+.ln-wysiwyg-host .milkdown .ln-inline-image-fallback-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+
 /* CodeMirror Source Mode Paper & Ink container */
 .ln-source-host .cm-editor {
   height: 100%;
@@ -1322,6 +1537,9 @@ progress.ln-progress::-moz-progress-bar {
   .ln-textarea,
   .ln-card-interactive,
   .ln-menu,
+  .ln-image-fallback,
+  .ln-image-fallback-retry,
+  .ln-inline-image-fallback,
   dialog.ln-dialog {
     border: 1px solid CanvasText;
     box-shadow: none;
@@ -1352,6 +1570,8 @@ progress.ln-progress::-moz-progress-bar {
   .ln-icon-btn:active:not(:disabled),
   button.ln-card-interactive:hover:not(:disabled),
   button.ln-card-interactive:active:not(:disabled),
+  .ln-wysiwyg-host .milkdown .ln-image-fallback-retry:hover,
+  .ln-wysiwyg-host .milkdown .ln-image-fallback-retry:active,
   input[type="range"].ln-range:hover::-webkit-slider-thumb,
   input[type="range"].ln-range:hover::-moz-range-thumb {
     transform: none !important;

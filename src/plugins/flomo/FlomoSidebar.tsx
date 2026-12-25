@@ -7,6 +7,7 @@ import {
   Copy,
   FileArchive,
   Hash,
+  ImageOff,
   Pencil,
   Plus,
   Quote,
@@ -24,6 +25,86 @@ import { FlomoNoteEditor } from './FlomoNoteEditor';
 
 interface FlomoSidebarProps {
   onInsertMarkdown: (md: string) => void;
+}
+
+function FlomoAttachmentImage({
+  localPath,
+  url,
+  alt,
+}: {
+  localPath: string | null;
+  url: string | null;
+  alt: string;
+}) {
+  const [resolvedSrc, setResolvedSrc] = useState<string | null>(() =>
+    localPath ? null : url
+  );
+  const [failedKind, setFailedKind] = useState<'missing' | 'remote' | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setFailedKind(null);
+
+    if (!localPath) {
+      setResolvedSrc(url);
+      return;
+    }
+
+    setResolvedSrc(null);
+    api
+      .resolveLocalImages(null, [localPath])
+      .then(([res]) => {
+        if (cancelled) return;
+        if (res?.exists && res.resolvedPath) {
+          setResolvedSrc(convertFileSrc(res.resolvedPath));
+        } else if (url) {
+          setResolvedSrc(url);
+        } else {
+          setFailedKind('missing');
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        if (url) {
+          setResolvedSrc(url);
+        } else {
+          setFailedKind('missing');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [localPath, url]);
+
+  if (failedKind) {
+    const label = failedKind === 'missing' ? '图片未找到' : '图片加载失败';
+    return (
+      <div
+        role="img"
+        aria-label={`${label}：${alt}`}
+        title={localPath ?? url ?? alt}
+        className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-md border border-dashed border-[var(--border-strong)] bg-[var(--bg-subtle)] text-[11.5px] text-[var(--ink-secondary)]"
+      >
+        <ImageOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+        <span className="truncate max-w-[160px]">{label}</span>
+      </div>
+    );
+  }
+
+  if (!resolvedSrc) {
+    return null;
+  }
+
+  return (
+    <img
+      src={resolvedSrc}
+      alt={alt}
+      loading="lazy"
+      onError={() => setFailedKind(localPath && !url ? 'missing' : 'remote')}
+      className="max-h-28 rounded border border-[var(--border-hairline)] object-cover"
+    />
+  );
 }
 
 function escapeRegExp(str: string): string {
@@ -448,17 +529,13 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
                     {memo.attachments.length > 0 && (
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {memo.attachments.map((att, idx) => {
-                          const src = att.localPath
-                            ? convertFileSrc(att.localPath)
-                            : att.url;
-                          if (att.kind === 'image' && src) {
+                          if (att.kind === 'image' && (att.localPath || att.url)) {
                             return (
-                              <img
+                              <FlomoAttachmentImage
                                 key={idx}
-                                src={src}
+                                localPath={att.localPath}
+                                url={att.url}
                                 alt={att.name ?? 'flomo 附件'}
-                                loading="lazy"
-                                className="max-h-28 rounded border border-[var(--border-hairline)] object-cover"
                               />
                             );
                           }

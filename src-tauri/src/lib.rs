@@ -34,7 +34,7 @@ use crate::flomo::sync::{
 };
 use crate::pandoc::{detect_pandoc_env, export_with_pandoc, PandocEnvInfo, PandocExportRequest, PandocExportResult};
 use crate::recovery::{
-    clear_recovery_snapshot, load_recovery_snapshot, save_recovery_snapshot, RecoverySnapshot,
+    load_recovery_snapshot, RecoveryCoordinator, RecoverySnapshot,
 };
 use crate::updater::{
     check_for_update, get_updater_env, install_pending_update, UpdateCheckResult, UpdaterEnvInfo,
@@ -42,8 +42,9 @@ use crate::updater::{
 };
 use crate::workspace::{
     create_file, create_folder, delete_entry, open_workspace, read_document, rename_entry,
-    should_emit_watch_event, stat_document_modified_ms, write_document_checked, DocumentPayload,
-    SaveResult, WatchDebouncer, WorkspaceSnapshot,
+    resolve_local_assets, should_emit_watch_event, stat_document_modified_ms,
+    write_document_checked, DocumentPayload, ResolvedLocalAsset, SaveResult, WatchDebouncer,
+    WorkspaceSnapshot,
 };
 
 const DB_FILENAME: &str = "linery.db";
@@ -89,6 +90,7 @@ struct AppState {
     asr_transcribe_cancel: Arc<AtomicBool>,
     updater: Arc<UpdaterState>,
     watcher: Mutex<Option<(PathBuf, RecommendedWatcher)>>,
+    recovery: Mutex<RecoveryCoordinator>,
 }
 
 fn migrate_legacy_db_if_needed(app_data: &std::path::Path) {
@@ -147,13 +149,24 @@ async fn cmd_bootstrap(
 fn cmd_save_recovery_snapshot(
     state: State<'_, AppState>,
     snapshot: RecoverySnapshot,
+    seq: Option<u64>,
 ) -> AppResult<()> {
-    save_recovery_snapshot(&state.app_data, &snapshot)
+    let mut coordinator = state
+        .recovery
+        .lock()
+        .map_err(|_| AppError::Internal("恢复快照状态访问异常，请重试".to_string()))?;
+    coordinator.save(&state.app_data, &snapshot, seq)?;
+    Ok(())
 }
 
 #[tauri::command]
-fn cmd_clear_recovery_snapshot(state: State<'_, AppState>) -> AppResult<()> {
-    clear_recovery_snapshot(&state.app_data)
+fn cmd_clear_recovery_snapshot(state: State<'_, AppState>, seq: Option<u64>) -> AppResult<()> {
+    let mut coordinator = state
+        .recovery
+        .lock()
+        .map_err(|_| AppError::Internal("恢复快照状态访问异常，请重试".to_string()))?;
+    coordinator.clear(&state.app_data, seq)?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -254,6 +267,14 @@ fn cmd_rename_entry(old_path: String, new_name: String) -> AppResult<String> {
 #[tauri::command]
 fn cmd_delete_entry(path: String) -> AppResult<()> {
     delete_entry(&path)
+}
+
+#[tauri::command]
+fn cmd_resolve_local_images(
+    base_file_path: Option<String>,
+    sources: Vec<String>,
+) -> Vec<ResolvedLocalAsset> {
+    resolve_local_assets(base_file_path.as_deref(), &sources)
 }
 
 #[tauri::command]
@@ -933,6 +954,7 @@ pub fn run() {
                 asr_transcribe_cancel: Arc::new(AtomicBool::new(false)),
                 updater: Arc::new(UpdaterState::default()),
                 watcher: Mutex::new(None),
+                recovery: Mutex::new(RecoveryCoordinator::default()),
             });
 
             // Safety fallback: ensure main window cannot stay permanently hidden if frontend fails to reveal
@@ -961,6 +983,7 @@ pub fn run() {
             cmd_create_folder,
             cmd_rename_entry,
             cmd_delete_entry,
+            cmd_resolve_local_images,
             cmd_get_settings,
             cmd_set_setting,
             cmd_detect_pandoc,

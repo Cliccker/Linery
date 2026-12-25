@@ -17,6 +17,7 @@ import type {
   PandocExportRequest,
   PandocExportResult,
   RecoverySnapshot,
+  ResolvedLocalAsset,
   SaveResult,
   UpdateCheckResult,
   UpdaterEnvInfo,
@@ -42,9 +43,10 @@ export function isConflictError(err: unknown): boolean {
 
 export const api = {
   bootstrap: () => invoke<BootstrapPayload>('cmd_bootstrap'),
-  saveRecoverySnapshot: (snapshot: RecoverySnapshot) =>
-    invoke<void>('cmd_save_recovery_snapshot', { snapshot }),
-  clearRecoverySnapshot: () => invoke<void>('cmd_clear_recovery_snapshot'),
+  saveRecoverySnapshot: (snapshot: RecoverySnapshot, seq?: number) =>
+    invoke<void>('cmd_save_recovery_snapshot', { snapshot, seq: seq ?? null }),
+  clearRecoverySnapshot: (seq?: number) =>
+    invoke<void>('cmd_clear_recovery_snapshot', { seq: seq ?? null }),
   openWorkspace: (path: string) =>
     invoke<WorkspaceSnapshot>('cmd_open_workspace', { path }),
   refreshWorkspace: (path: string) =>
@@ -71,6 +73,11 @@ export const api = {
   renameEntry: (oldPath: string, newName: string) =>
     invoke<string>('cmd_rename_entry', { oldPath, newName }),
   deleteEntry: (path: string) => invoke<void>('cmd_delete_entry', { path }),
+  resolveLocalImages: (baseFilePath: string | null, sources: string[]) =>
+    invoke<ResolvedLocalAsset[]>('cmd_resolve_local_images', {
+      baseFilePath,
+      sources,
+    }),
 
   getSettings: () => invoke<Record<string, string>>('cmd_get_settings'),
   setSetting: (key: string, value: string) =>

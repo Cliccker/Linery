@@ -17,6 +17,7 @@ import {
 } from './lib/documentGuard';
 import { APP_NAME } from './lib/appInfo';
 import { WELCOME_MARKDOWN } from './lib/markdown';
+import type { RecoverySnapshot } from './types';
 import {
   buildRecoverySnapshot,
   DEFAULT_DRAFT_NAME,
@@ -47,6 +48,20 @@ const UnsavedDraftDialog = lazy(() =>
 const QuickSwitcher = lazy(() =>
   import('./components/QuickSwitcher').then((m) => ({ default: m.QuickSwitcher }))
 );
+
+function getRecoverySnapshotFingerprint(state: {
+  currentFilePath: string | null;
+  currentFileName: string;
+  markdown: string;
+  lastKnownModifiedMs: number | null;
+}): string {
+  return JSON.stringify([
+    state.currentFilePath,
+    state.currentFileName,
+    state.lastKnownModifiedMs,
+    state.markdown,
+  ]);
+}
 
 export default function App() {
   const workspace = useAppStore((s) => s.workspace);
@@ -102,18 +117,43 @@ export default function App() {
   const [unsavedDraftFileName, setUnsavedDraftFileName] = useState<string | null>(null);
   const unsavedDraftResolverRef = useRef<((choice: UnsavedDraftChoice) => void) | null>(null);
   const lastCheckpointAtRef = useRef(0);
+  const lastSavedSnapshotKeyRef = useRef<string | null>(null);
   const hasRecoverySnapshotRef = useRef(false);
+  const recoveryOpSeqRef = useRef(0);
+  const recoveryQueueRef = useRef<Promise<void>>(Promise.resolve());
   const allowWindowCloseRef = useRef(false);
   const isHandlingWindowCloseRef = useRef(false);
 
-  const persistLastOpenedFile = useCallback((filePath: string | null) => {
-    api.setSetting(LAST_OPENED_FILE_SETTING_KEY, filePath ?? '').catch(() => {});
+  const persistLastOpenedFile = useCallback((filePath: string | null): Promise<void> => {
+    return api.setSetting(LAST_OPENED_FILE_SETTING_KEY, filePath ?? '').catch(() => {});
   }, []);
 
-  const clearRecoverySnapshotNow = useCallback(() => {
-    hasRecoverySnapshotRef.current = false;
-    api.clearRecoverySnapshot().catch(() => {});
+  const enqueueRecoveryOp = useCallback((op: () => Promise<void>): Promise<void> => {
+    const next = recoveryQueueRef.current.then(op, op);
+    recoveryQueueRef.current = next;
+    return next;
   }, []);
+
+  const saveRecoverySnapshotNow = useCallback(
+    (snapshot: RecoverySnapshot): Promise<void> => {
+      const seq = ++recoveryOpSeqRef.current;
+      hasRecoverySnapshotRef.current = true;
+      return enqueueRecoveryOp(async () => {
+        if (seq !== recoveryOpSeqRef.current) return;
+        await api.saveRecoverySnapshot(snapshot, seq).catch(() => {});
+      });
+    },
+    [enqueueRecoveryOp]
+  );
+
+  const clearRecoverySnapshotNow = useCallback((): Promise<void> => {
+    const seq = ++recoveryOpSeqRef.current;
+    hasRecoverySnapshotRef.current = false;
+    lastSavedSnapshotKeyRef.current = null;
+    return enqueueRecoveryOp(async () => {
+      await api.clearRecoverySnapshot(seq).catch(() => {});
+    });
+  }, [enqueueRecoveryOp]);
 
   const promptUnsavedDraft = useCallback((fileName: string): Promise<UnsavedDraftChoice> => {
     if (unsavedDraftResolverRef.current) {
@@ -211,10 +251,12 @@ export default function App() {
           savedRevision,
           savedContent,
         });
-        persistLastOpenedFile(res.path);
         const latestState = useAppStore.getState();
-        if (!latestState.isDirty) {
-          clearRecoverySnapshotNow();
+        if (latestState.docRevision === savedRevision) {
+          await persistLastOpenedFile(res.path);
+          if (!latestState.isDirty) {
+            await clearRecoverySnapshotNow();
+          }
         }
         if (
           latestState.workspace &&
@@ -269,6 +311,9 @@ export default function App() {
         promptUnsavedDraft,
         onConflictBlocked: () => {
           showToast('当前文档存在外部变更冲突，请先在顶部提示条中选择处理方式', 'error');
+        },
+        onFileRecoveryBlocked: () => {
+          showToast('当前文档包含未确认的恢复内容，请先在顶部提示条中选择处理方式', 'error');
         },
       }),
     [handleSave, promptUnsavedDraft, showToast]
@@ -391,9 +436,12 @@ export default function App() {
       }
       const cleanName = title.trim().replace(/[\\/:*?"<>|]/g, '_') || '转写文稿';
       const fileName = cleanName.endsWith('.md') ? cleanName : `${cleanName}.md`;
-      loadDocument(null, fileName, content);
+      const hasContent = content.trim().length > 0;
+      loadDocument(null, fileName, content, null, { markDirty: hasContent });
       persistLastOpenedFile(null);
-      clearRecoverySnapshotNow();
+      if (!hasContent) {
+        clearRecoverySnapshotNow();
+      }
       setTimeout(() => editorRef.current?.focus(), 60);
     },
     [canLeaveCurrentDocument, clearRecoverySnapshotNow, loadDocument, persistLastOpenedFile]
@@ -547,9 +595,21 @@ export default function App() {
         });
         if (disposed) return;
 
-        hasRecoverySnapshotRef.current = Boolean(
+        const restoredFromSnapshot = Boolean(
           resolution.recoveryNotice || (resolution.isDirty && recoverySnapshot?.isDirty)
         );
+        hasRecoverySnapshotRef.current = restoredFromSnapshot;
+        if (restoredFromSnapshot) {
+          lastCheckpointAtRef.current = Date.now();
+          lastSavedSnapshotKeyRef.current = getRecoverySnapshotFingerprint({
+            currentFilePath: resolution.path,
+            currentFileName: resolution.name,
+            markdown: resolution.content,
+            lastKnownModifiedMs: resolution.modifiedMs,
+          });
+        } else {
+          lastSavedSnapshotKeyRef.current = null;
+        }
         loadDocument(
           resolution.path,
           resolution.name,
@@ -732,12 +792,26 @@ export default function App() {
       return;
     }
 
+    const currentKey = getRecoverySnapshotFingerprint({
+      currentFilePath,
+      currentFileName,
+      markdown,
+      lastKnownModifiedMs: useAppStore.getState().lastKnownModifiedMs,
+    });
+    if (hasRecoverySnapshotRef.current && lastSavedSnapshotKeyRef.current === currentKey) {
+      return;
+    }
+
     const flushSnapshot = () => {
       const latest = useAppStore.getState();
       if (!latest.isDirty) return;
+      const latestKey = getRecoverySnapshotFingerprint(latest);
+      if (hasRecoverySnapshotRef.current && lastSavedSnapshotKeyRef.current === latestKey) {
+        return;
+      }
       lastCheckpointAtRef.current = Date.now();
-      hasRecoverySnapshotRef.current = true;
-      api.saveRecoverySnapshot(buildRecoverySnapshot(latest)).catch(() => {});
+      lastSavedSnapshotKeyRef.current = latestKey;
+      saveRecoverySnapshotNow(buildRecoverySnapshot(latest));
     };
 
     const elapsed = Date.now() - lastCheckpointAtRef.current;
@@ -748,19 +822,45 @@ export default function App() {
 
     const timer = window.setTimeout(flushSnapshot, 400);
     return () => window.clearTimeout(timer);
-  }, [sessionHydrated, isDirty, markdown, currentFilePath, currentFileName, clearRecoverySnapshotNow]);
+  }, [
+    sessionHydrated,
+    isDirty,
+    markdown,
+    currentFilePath,
+    currentFileName,
+    clearRecoverySnapshotNow,
+    saveRecoverySnapshotNow,
+  ]);
 
   // Graceful window close protection (flush local edits or prompt for unsaved untitled draft)
   useEffect(() => {
     let unlisten: (() => void) | null = null;
+    const destroyWindowSafely = async () => {
+      try {
+        allowWindowCloseRef.current = true;
+        await getCurrentWindow().destroy();
+      } catch (err) {
+        allowWindowCloseRef.current = false;
+        showToast(`关闭窗口失败：${extractErrorMessage(err)}`, 'error');
+      }
+    };
     try {
       getCurrentWindow()
         .onCloseRequested(async (event) => {
           if (allowWindowCloseRef.current) return;
           const state = useAppStore.getState();
-          if (!state.isDirty && !state.externalConflict) {
-            if (hasRecoverySnapshotRef.current) {
-              clearRecoverySnapshotNow();
+          if (!state.isDirty && !state.externalConflict && state.recoveryNotice?.kind !== 'file') {
+            if (!hasRecoverySnapshotRef.current) {
+              return;
+            }
+            event.preventDefault();
+            if (isHandlingWindowCloseRef.current) return;
+            isHandlingWindowCloseRef.current = true;
+            try {
+              await clearRecoverySnapshotNow();
+              await destroyWindowSafely();
+            } finally {
+              isHandlingWindowCloseRef.current = false;
             }
             return;
           }
@@ -771,18 +871,18 @@ export default function App() {
 
           try {
             if (state.isDirty) {
-              hasRecoverySnapshotRef.current = true;
-              await api
-                .saveRecoverySnapshot(buildRecoverySnapshot(state))
-                .catch(() => {});
+              const currentKey = getRecoverySnapshotFingerprint(state);
+              if (!hasRecoverySnapshotRef.current || lastSavedSnapshotKeyRef.current !== currentKey) {
+                lastCheckpointAtRef.current = Date.now();
+                lastSavedSnapshotKeyRef.current = currentKey;
+                await saveRecoverySnapshotNow(buildRecoverySnapshot(state));
+              }
             }
 
             const canClose = await canLeaveCurrentDocument();
             if (canClose) {
-              await api.clearRecoverySnapshot().catch(() => {});
-              hasRecoverySnapshotRef.current = false;
-              allowWindowCloseRef.current = true;
-              await getCurrentWindow().close();
+              await clearRecoverySnapshotNow();
+              await destroyWindowSafely();
             }
           } finally {
             isHandlingWindowCloseRef.current = false;
@@ -799,7 +899,7 @@ export default function App() {
     return () => {
       if (unlisten) unlisten();
     };
-  }, [canLeaveCurrentDocument, clearRecoverySnapshotNow]);
+  }, [canLeaveCurrentDocument, clearRecoverySnapshotNow, saveRecoverySnapshotNow, showToast]);
 
   // Progressive fallback for <dialog closedby="any">
   useEffect(() => {
@@ -953,7 +1053,8 @@ export default function App() {
                 variant="default"
                 size="xs"
                 onClick={async () => {
-                  const targetPath = recoveryNotice.filePath;
+                  const targetPath =
+                    useAppStore.getState().currentFilePath ?? recoveryNotice.filePath;
                   try {
                     const doc = await api.readDocument(targetPath);
                     loadDocument(doc.path, doc.name, doc.content, doc.modifiedMs);
@@ -982,13 +1083,15 @@ export default function App() {
                 ? '另存为文档'
                 : '保存恢复内容'}
             </Button>
-            <IconButton
-              onClick={() => setRecoveryNotice(null)}
-              aria-label="关闭恢复提示"
-              className="p-0.5"
-            >
-              <X className="w-3.5 h-3.5" />
-            </IconButton>
+            {recoveryNotice.kind !== 'file' && (
+              <IconButton
+                onClick={() => setRecoveryNotice(null)}
+                aria-label="关闭恢复提示"
+                className="p-0.5"
+              >
+                <X className="w-3.5 h-3.5" />
+              </IconButton>
+            )}
           </div>
         </div>
       )}

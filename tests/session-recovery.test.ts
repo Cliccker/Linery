@@ -11,6 +11,10 @@ import {
   resolveStartupSession,
   SESSION_INITIALIZED_SETTING_KEY,
 } from '../src/lib/sessionRecovery.ts';
+import {
+  applyRebaseDocumentPath,
+  ensureCanLeaveCurrentDocument,
+} from '../src/lib/documentGuard.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -237,4 +241,249 @@ test('Issue #49: App.tsx and Rust lib.rs wire recovery commands, startup restore
   assert.match(rustLibSrc, /cmd_save_recovery_snapshot/);
   assert.match(rustLibSrc, /cmd_clear_recovery_snapshot/);
   assert.match(rustLibSrc, /load_recovery_snapshot/);
+});
+
+test('Issue #50: capabilities/default.json grants window close and destroy permissions', () => {
+  const raw = readRepoFile('src-tauri/capabilities/default.json');
+  const cap = JSON.parse(raw) as { permissions?: string[] };
+  const perms = cap.permissions ?? [];
+  assert.ok(
+    perms.includes('core:window:allow-destroy'),
+    'capabilities/default.json must grant core:window:allow-destroy for onCloseRequested'
+  );
+  assert.ok(
+    perms.includes('core:window:allow-close'),
+    'capabilities/default.json must grant core:window:allow-close'
+  );
+});
+
+test('Issue #52: ensureCanLeaveCurrentDocument blocks leaving when unconfirmed file recovery notice is active', async () => {
+  let saveCalled = false;
+  let promptCalled = false;
+  let blockedCalled = false;
+
+  const canLeaveFileRecovery = await ensureCanLeaveCurrentDocument({
+    getState: () => ({
+      currentFilePath: 'D:\\Notes\\essay.md',
+      currentFileName: 'essay.md',
+      isDirty: true,
+      externalConflict: null,
+      recoveryNotice: { kind: 'file' },
+    }),
+    saveCurrentDocument: async () => {
+      saveCalled = true;
+      return true;
+    },
+    promptUnsavedDraft: async () => {
+      promptCalled = true;
+      return 'discard';
+    },
+    onFileRecoveryBlocked: () => {
+      blockedCalled = true;
+    },
+  });
+
+  assert.equal(canLeaveFileRecovery, false);
+  assert.equal(saveCalled, false, 'must NOT silently overwrite disk during unconfirmed file recovery');
+  assert.equal(promptCalled, false);
+  assert.equal(blockedCalled, true);
+
+  // Draft recovery still goes through normal unsaved draft prompt
+  const canLeaveDraft = await ensureCanLeaveCurrentDocument({
+    getState: () => ({
+      currentFilePath: null,
+      currentFileName: DEFAULT_DRAFT_NAME,
+      isDirty: true,
+      externalConflict: null,
+      recoveryNotice: { kind: 'draft' },
+    }),
+    saveCurrentDocument: async () => true,
+    promptUnsavedDraft: async () => {
+      promptCalled = true;
+      return 'discard';
+    },
+  });
+  assert.equal(canLeaveDraft, true);
+  assert.equal(promptCalled, true);
+});
+
+test('Issue #54: resolveStartupSession falls back to diskDoc.modifiedMs when baseModifiedMs is 0 or null', async () => {
+  for (const baseModifiedMs of [0, null]) {
+    const res = await resolveStartupSession({
+      settings: { [SESSION_INITIALIZED_SETTING_KEY]: 'true' },
+      recoverySnapshot: {
+        version: RECOVERY_SNAPSHOT_VERSION,
+        filePath: 'D:\\Notes\\doc.md',
+        fileName: 'doc.md',
+        content: '# Recovered unsaved edit',
+        baseModifiedMs,
+        isDirty: true,
+        savedAtMs: 2000,
+      },
+      readDocument: async (p) => ({
+        path: p,
+        name: 'doc.md',
+        content: '# Disk version',
+        modifiedMs: 1700000099999,
+      }),
+      welcomeMarkdown: SAMPLE_WELCOME,
+    });
+
+    assert.equal(
+      res.modifiedMs,
+      1700000099999,
+      `expected fallback to diskDoc.modifiedMs when baseModifiedMs=${String(baseModifiedMs)}`
+    );
+    assert.deepEqual(res.recoveryNotice, {
+      kind: 'file',
+      filePath: 'D:\\Notes\\doc.md',
+      diskChangedExternally: false,
+      savedAtMs: 2000,
+    });
+  }
+});
+
+test('Issue #58: applyRebaseDocumentPath keeps file recoveryNotice.filePath synchronized on rename', () => {
+  const fileNoticeState = {
+    currentFilePath: 'D:\\Notes\\old.md',
+    currentFileName: 'old.md',
+    recoveryNotice: {
+      kind: 'file' as const,
+      filePath: 'D:\\Notes\\old.md',
+      diskChangedExternally: false,
+      savedAtMs: 2000,
+    },
+  };
+  const rebased = applyRebaseDocumentPath(fileNoticeState, 'D:\\Notes\\new.md', 'new.md');
+  assert.equal(rebased.currentFilePath, 'D:\\Notes\\new.md');
+  assert.equal(rebased.currentFileName, 'new.md');
+  assert.deepEqual(rebased.recoveryNotice, {
+    kind: 'file',
+    filePath: 'D:\\Notes\\new.md',
+    diskChangedExternally: false,
+    savedAtMs: 2000,
+  });
+
+  // Non-file recoveryNotice remains untouched
+  const draftNoticeState = {
+    currentFilePath: null,
+    currentFileName: DEFAULT_DRAFT_NAME,
+    recoveryNotice: {
+      kind: 'draft' as const,
+      savedAtMs: 2000,
+    },
+  };
+  const rebasedDraft = applyRebaseDocumentPath(draftNoticeState, 'D:\\Notes\\saved.md', 'saved.md');
+  assert.deepEqual(rebasedDraft.recoveryNotice, { kind: 'draft', savedAtMs: 2000 });
+});
+
+test('Issue #59: resolveStartupSession rejects unsupported schema versions (0 and 99)', async () => {
+  for (const badVersion of [0, 99]) {
+    const res = await resolveStartupSession({
+      settings: { [SESSION_INITIALIZED_SETTING_KEY]: 'true' },
+      recoverySnapshot: {
+        version: badVersion,
+        filePath: null,
+        fileName: DEFAULT_DRAFT_NAME,
+        content: 'incompatible future payload',
+        baseModifiedMs: null,
+        isDirty: true,
+        savedAtMs: 2000,
+      },
+      readDocument: async () => null,
+      welcomeMarkdown: SAMPLE_WELCOME,
+    });
+
+    assert.equal(res.isDirty, false, `version=${badVersion} should not be restored as dirty`);
+    assert.equal(res.content, '');
+    assert.equal(res.recoveryNotice, null);
+    assert.equal(res.clearRecoverySnapshot, true);
+  }
+});
+
+test('Issue #60: resolveStartupSession trims whitespace-only filePath and treats it as draft', async () => {
+  let readCalled = false;
+  const res = await resolveStartupSession({
+    settings: { [SESSION_INITIALIZED_SETTING_KEY]: 'true' },
+    recoverySnapshot: {
+      version: RECOVERY_SNAPSHOT_VERSION,
+      filePath: '   \t  ',
+      fileName: DEFAULT_DRAFT_NAME,
+      content: '# Draft with whitespace path',
+      baseModifiedMs: null,
+      isDirty: true,
+      savedAtMs: 2000,
+    },
+    readDocument: async () => {
+      readCalled = true;
+      return null;
+    },
+    welcomeMarkdown: SAMPLE_WELCOME,
+  });
+
+  assert.equal(readCalled, false, 'whitespace-only filePath should not trigger disk read');
+  assert.equal(res.path, null);
+  assert.equal(res.isDirty, true);
+  assert.equal(res.clearLastOpenedFile, false);
+  assert.deepEqual(res.recoveryNotice, {
+    kind: 'draft',
+    savedAtMs: 2000,
+  });
+});
+
+test('Issue #61: non-dirty recovery snapshot is ignored and flagged for cleanup', async () => {
+  const res = await resolveStartupSession({
+    settings: {
+      [SESSION_INITIALIZED_SETTING_KEY]: 'true',
+      [LAST_OPENED_FILE_SETTING_KEY]: 'D:\\Notes\\clean.md',
+    },
+    recoverySnapshot: {
+      version: RECOVERY_SNAPSHOT_VERSION,
+      filePath: 'D:\\Notes\\stale.md',
+      fileName: 'stale.md',
+      content: '# Stale clean snapshot',
+      baseModifiedMs: 1000,
+      isDirty: false,
+      savedAtMs: 1500,
+    },
+    readDocument: async (p) => ({
+      path: p,
+      name: 'clean.md',
+      content: '# Clean disk doc',
+      modifiedMs: 2000,
+    }),
+    welcomeMarkdown: SAMPLE_WELCOME,
+  });
+
+  assert.equal(res.path, 'D:\\Notes\\clean.md');
+  assert.equal(res.content, '# Clean disk doc');
+  assert.equal(res.isDirty, false);
+  assert.equal(res.recoveryNotice, null);
+  assert.equal(res.clearRecoverySnapshot, true);
+});
+
+test('Issues #50-#57: App.tsx enforces close safety, serialized recovery queue, dirty transcription, and revision-checked save persistence', () => {
+  const appSrc = readRepoFile('src/App.tsx');
+
+  // #50: destroy() + allowWindowCloseRef rollback on failure
+  assert.match(appSrc, /getCurrentWindow\(\)\.destroy\(\)/);
+  assert.match(appSrc, /allowWindowCloseRef\.current\s*=\s*false/);
+
+  // #51: monotone sequence + queued recovery operations + awaited clean-close cleanup
+  assert.match(appSrc, /recoveryOpSeqRef/);
+  assert.match(appSrc, /recoveryQueueRef/);
+  assert.match(appSrc, /await clearRecoverySnapshotNow\(\)/);
+
+  // #52: file recovery notice cannot be dismissed via X button
+  assert.match(appSrc, /recoveryNotice\.kind\s*!==\s*'file'\s*&&/);
+
+  // #53: handleCreateDocumentWithContent marks non-empty doc dirty
+  assert.match(appSrc, /markDirty:\s*hasContent/);
+
+  // #55 & #57: handleSave checks docRevision === savedRevision and awaits persistLastOpenedFile
+  assert.match(appSrc, /latestState\.docRevision\s*===\s*savedRevision/);
+  assert.match(appSrc, /await persistLastOpenedFile\(res\.path\)/);
+
+  // #56: fingerprint guard prevents overwriting snapshot on first frame after bootstrap
+  assert.match(appSrc, /lastSavedSnapshotKeyRef/);
 });

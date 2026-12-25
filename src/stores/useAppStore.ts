@@ -15,7 +15,7 @@ import type {
   UpdaterEnvInfo,
   WorkspaceSnapshot,
 } from '../types';
-import { applyMarkSaved, type SaveSnapshotMeta } from '../lib/documentGuard';
+import { applyMarkSaved, applyRebaseDocumentPath, type SaveSnapshotMeta } from '../lib/documentGuard';
 
 export const DEFAULT_EDITOR_LINE_HEIGHT = 1.82;
 export const DEFAULT_EDITOR_PAGE_WIDTH = 720;
@@ -367,10 +367,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
       return next.isDirty ? next : { ...next, recoveryNotice: null };
     }),
   rebaseDocumentPath: (path, name) =>
-    set((s) => ({
-      currentFilePath: path,
-      currentFileName: name ?? s.currentFileName,
-    })),
+    set((s) => applyRebaseDocumentPath(s, path, name)),
   setLastKnownModifiedMs: (lastKnownModifiedMs) => set({ lastKnownModifiedMs }),
   setExternalConflict: (externalConflict) => set({ externalConflict }),
   setSessionHydrated: (sessionHydrated) => set({ sessionHydrated }),
