@@ -48,21 +48,50 @@ pub struct McpConnectionTestResult {
     pub tools: Vec<McpToolInfo>,
 }
 
-/// Store a secret in OS keyring if available, verifying read-back.
-pub fn save_secret_secure(account: &str, secret: &str) -> Result<(), String> {
-    let entry = keyring::Entry::new(KEYRING_SERVICE, account).map_err(|e| e.to_string())?;
+/// Internal helper for secret persistence & legacy cleanup (testable without touching OS keyring).
+fn save_secret_with_ops(
+    secret: &str,
+    mut set_primary: impl FnMut(&str) -> Result<(), String>,
+    mut get_primary: impl FnMut() -> Result<String, String>,
+    mut delete_primary: impl FnMut(),
+    mut delete_legacy: impl FnMut(),
+) -> Result<(), String> {
     let trimmed = secret.trim();
     if trimmed.is_empty() {
-        let _ = entry.delete_credential();
+        delete_primary();
+        delete_legacy();
         return Ok(());
     }
-    entry.set_password(trimmed).map_err(|e| e.to_string())?;
+    set_primary(trimmed)?;
     // Verify the credential actually persisted and reads back identically
-    match entry.get_password() {
-        Ok(read_back) if read_back.trim() == trimmed => Ok(()),
+    match get_primary() {
+        Ok(read_back) if read_back.trim() == trimmed => {
+            // Best-effort cleanup of stale legacy entry so old migrated credentials cannot resurrect
+            delete_legacy();
+            Ok(())
+        }
         Ok(_) => Err("keyring read-back mismatch".to_string()),
         Err(e) => Err(format!("keyring read-back failed: {}", e)),
     }
+}
+
+/// Store a secret in OS keyring if available, verifying read-back.
+pub fn save_secret_secure(account: &str, secret: &str) -> Result<(), String> {
+    let entry = keyring::Entry::new(KEYRING_SERVICE, account).map_err(|e| e.to_string())?;
+    let legacy_entry = keyring::Entry::new(LEGACY_KEYRING_SERVICE, account).ok();
+    save_secret_with_ops(
+        secret,
+        |val| entry.set_password(val).map_err(|e| e.to_string()),
+        || entry.get_password().map_err(|e| e.to_string()),
+        || {
+            let _ = entry.delete_credential();
+        },
+        || {
+            if let Some(ref legacy) = legacy_entry {
+                let _ = legacy.delete_credential();
+            }
+        },
+    )
 }
 
 pub fn load_secret_secure(account: &str) -> Option<String> {
@@ -439,32 +468,7 @@ pub async fn run_oauth_pkce_flow(
     open_browser(authorize_url.as_str())?;
 
     // 5. Wait up to 180s for callback
-    let (mut stream, _) = tokio::time::timeout(Duration::from_secs(180), listener.accept())
-        .await
-        .map_err(|_| AppError::McpAuth("等待浏览器 OAuth 授权超时（180秒）".to_string()))??;
-
-    let mut req_buf = vec![0u8; 4096];
-    let n = stream.read(&mut req_buf).await?;
-    let req_str = String::from_utf8_lossy(&req_buf[..n]);
-    let req_line = req_str.lines().next().unwrap_or("");
-    let path_and_query = req_line.split_whitespace().nth(1).unwrap_or("/");
-    let callback_url = Url::parse(&format!("http://127.0.0.1{}", path_and_query))
-        .map_err(|e| AppError::McpAuth(format!("解析回调 URL 失败: {}", e)))?;
-
-    let query_map: HashMap<String, String> = callback_url.query_pairs().into_owned().collect();
-
-    let html_done = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><title>授权成功 — Linery</title></head><body style='font-family:sans-serif;background:#FAF8F4;color:#23211E;display:flex;align-items:center;justify-content:center;height:100vh'><div><h2>授权成功</h2><p>可以关闭此页面，返回 Linery 继续使用。</p></div></body></html>";
-    let _ = stream.write_all(html_done.as_bytes()).await;
-
-    if let Some(err) = query_map.get("error") {
-        return Err(AppError::McpAuth(format!("OAuth 授权被拒绝: {}", err)));
-    }
-    if query_map.get("state").map(String::as_str) != Some(state.as_str()) {
-        return Err(AppError::McpAuth("OAuth state 校验不匹配".to_string()));
-    }
-    let code = query_map
-        .get("code")
-        .ok_or_else(|| AppError::McpAuth("OAuth 回调缺少 code 参数".to_string()))?;
+    let code = wait_for_oauth_callback(&listener, &state, Duration::from_secs(180)).await?;
 
     // 6. Exchange code for access token
     let token_resp: Value = http
@@ -558,4 +562,246 @@ pub async fn refresh_oauth_token(
         token_endpoint: token_endpoint.to_string(),
         client_id: client_id.to_string(),
     })
+}
+
+async fn wait_for_oauth_callback(
+    listener: &TcpListener,
+    expected_state: &str,
+    timeout: Duration,
+) -> AppResult<String> {
+    const HTML_SUCCESS: &str = "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><title>授权成功 — Linery</title></head><body style='font-family:sans-serif;background:#FAF8F4;color:#23211E;display:flex;align-items:center;justify-content:center;height:100vh'><div><h2>授权成功</h2><p>可以关闭此页面，返回 Linery 继续使用。</p></div></body></html>";
+    const HTML_FAILURE: &str = "HTTP/1.1 400 Bad Request\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\n\r\n<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\"><title>授权失败 — Linery</title></head><body style='font-family:sans-serif;background:#FAF8F4;color:#23211E;display:flex;align-items:center;justify-content:center;height:100vh'><div><h2>授权失败</h2><p>授权已被取消或校验未通过，请关闭此页面并返回 Linery 重试。</p></div></body></html>";
+    const HTTP_NOT_FOUND: &str = "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\nNot Found";
+
+    let deadline = tokio::time::Instant::now() + timeout;
+    let timeout_msg = || {
+        AppError::McpAuth(format!(
+            "等待浏览器 OAuth 授权超时（{}秒）",
+            timeout.as_secs()
+        ))
+    };
+
+    loop {
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err(timeout_msg());
+        }
+
+        let (mut stream, _) = tokio::time::timeout(remaining, listener.accept())
+            .await
+            .map_err(|_| timeout_msg())??;
+
+        let mut req_buf = vec![0u8; 4096];
+        let read_remaining = deadline
+            .saturating_duration_since(tokio::time::Instant::now())
+            .min(Duration::from_secs(5));
+        let n = match tokio::time::timeout(read_remaining, stream.read(&mut req_buf)).await {
+            Ok(Ok(0)) | Ok(Err(_)) | Err(_) => continue,
+            Ok(Ok(n)) => n,
+        };
+
+        let req_str = String::from_utf8_lossy(&req_buf[..n]);
+        let req_line = req_str.lines().next().unwrap_or("");
+        let path_and_query = req_line.split_whitespace().nth(1).unwrap_or("/");
+        let Ok(callback_url) = Url::parse(&format!("http://127.0.0.1{}", path_and_query)) else {
+            let _ = stream.write_all(HTTP_NOT_FOUND.as_bytes()).await;
+            let _ = stream.shutdown().await;
+            continue;
+        };
+
+        if callback_url.path() != "/callback" {
+            let _ = stream.write_all(HTTP_NOT_FOUND.as_bytes()).await;
+            let _ = stream.shutdown().await;
+            continue;
+        }
+
+        let query_map: HashMap<String, String> = callback_url.query_pairs().into_owned().collect();
+
+        if let Some(err) = query_map.get("error") {
+            let _ = stream.write_all(HTML_FAILURE.as_bytes()).await;
+            let _ = stream.shutdown().await;
+            return Err(AppError::McpAuth(format!("OAuth 授权被拒绝: {}", err)));
+        }
+
+        if query_map.get("state").map(String::as_str) != Some(expected_state) {
+            let _ = stream.write_all(HTML_FAILURE.as_bytes()).await;
+            let _ = stream.shutdown().await;
+            return Err(AppError::McpAuth("OAuth state 校验不匹配".to_string()));
+        }
+
+        let Some(code) = query_map
+            .get("code")
+            .map(|c| c.trim().to_string())
+            .filter(|c| !c.is_empty())
+        else {
+            let _ = stream.write_all(HTML_FAILURE.as_bytes()).await;
+            let _ = stream.shutdown().await;
+            return Err(AppError::McpAuth("OAuth 回调缺少 code 参数".to_string()));
+        };
+
+        let _ = stream.write_all(HTML_SUCCESS.as_bytes()).await;
+        let _ = stream.shutdown().await;
+        return Ok(code);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use tokio::net::TcpStream;
+
+    async fn send_raw_http_request(addr: std::net::SocketAddr, req: &str) -> String {
+        let mut stream = TcpStream::connect(addr).await.unwrap();
+        stream.write_all(req.as_bytes()).await.unwrap();
+        let mut resp = Vec::new();
+        stream.read_to_end(&mut resp).await.unwrap();
+        String::from_utf8_lossy(&resp).to_string()
+    }
+
+    #[tokio::test]
+    async fn test_oauth_callback_ignores_preconnect_and_favicon_then_succeeds() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            wait_for_oauth_callback(&listener, "state_ok_123", Duration::from_secs(5)).await
+        });
+
+        // 1. 0-byte pre-connection closed immediately
+        {
+            let _preconnect = TcpStream::connect(addr).await.unwrap();
+        }
+
+        // 2. Non-/callback request (e.g. /favicon.ico) must receive 404 and keep waiting
+        let fav_resp = send_raw_http_request(
+            addr,
+            "GET /favicon.ico HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+        )
+        .await;
+        assert!(fav_resp.starts_with("HTTP/1.1 404 Not Found"));
+
+        // 3. Valid /callback must receive 200 OK with 授权成功 and return the code
+        let ok_resp = send_raw_http_request(
+            addr,
+            "GET /callback?state=state_ok_123&code=auth_code_999 HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+        )
+        .await;
+        assert!(ok_resp.starts_with("HTTP/1.1 200 OK"));
+        assert!(ok_resp.contains("授权成功"));
+
+        let code = server.await.unwrap().unwrap();
+        assert_eq!(code, "auth_code_999");
+    }
+
+    #[tokio::test]
+    async fn test_oauth_callback_error_and_state_mismatch_return_failure_html() {
+        // Case 1: error=access_denied
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move {
+                wait_for_oauth_callback(&listener, "expected_state", Duration::from_secs(5)).await
+            });
+
+            let resp = send_raw_http_request(
+                addr,
+                "GET /callback?error=access_denied&state=expected_state HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+            )
+            .await;
+            assert!(resp.starts_with("HTTP/1.1 400 Bad Request"));
+            assert!(resp.contains("授权失败"));
+            assert!(!resp.contains("授权成功"));
+
+            let err = server.await.unwrap().unwrap_err();
+            assert!(err.to_string().contains("access_denied"));
+        }
+
+        // Case 2: mismatched state
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move {
+                wait_for_oauth_callback(&listener, "expected_state", Duration::from_secs(5)).await
+            });
+
+            let resp = send_raw_http_request(
+                addr,
+                "GET /callback?state=wrong_state&code=abc HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+            )
+            .await;
+            assert!(resp.starts_with("HTTP/1.1 400 Bad Request"));
+            assert!(resp.contains("授权失败"));
+            assert!(!resp.contains("授权成功"));
+
+            let err = server.await.unwrap().unwrap_err();
+            assert!(err.to_string().contains("state"));
+        }
+
+        // Case 3: missing code
+        {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move {
+                wait_for_oauth_callback(&listener, "expected_state", Duration::from_secs(5)).await
+            });
+
+            let resp = send_raw_http_request(
+                addr,
+                "GET /callback?state=expected_state HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+            )
+            .await;
+            assert!(resp.starts_with("HTTP/1.1 400 Bad Request"));
+            assert!(resp.contains("授权失败"));
+            assert!(!resp.contains("授权成功"));
+
+            let err = server.await.unwrap().unwrap_err();
+            assert!(err.to_string().contains("code"));
+        }
+    }
+
+    #[test]
+    fn test_save_secret_clears_and_migrates_legacy_service() {
+        let primary = RefCell::new(Some("primary_tok".to_string()));
+        let legacy = RefCell::new(Some("legacy_tok".to_string()));
+
+        // Clearing with empty/whitespace secret must delete BOTH primary and legacy
+        save_secret_with_ops(
+            "   ",
+            |v| {
+                *primary.borrow_mut() = Some(v.to_string());
+                Ok(())
+            },
+            || primary.borrow().clone().ok_or_else(|| "missing".to_string()),
+            || {
+                *primary.borrow_mut() = None;
+            },
+            || {
+                *legacy.borrow_mut() = None;
+            },
+        )
+        .unwrap();
+        assert!(primary.borrow().is_none());
+        assert!(legacy.borrow().is_none());
+
+        // Saving a new secret to primary must also clean up stale legacy credential
+        *legacy.borrow_mut() = Some("stale_legacy_tok".to_string());
+        save_secret_with_ops(
+            "new_primary_tok",
+            |v| {
+                *primary.borrow_mut() = Some(v.to_string());
+                Ok(())
+            },
+            || primary.borrow().clone().ok_or_else(|| "missing".to_string()),
+            || {
+                *primary.borrow_mut() = None;
+            },
+            || {
+                *legacy.borrow_mut() = None;
+            },
+        )
+        .unwrap();
+        assert_eq!(primary.borrow().as_deref(), Some("new_primary_tok"));
+        assert!(legacy.borrow().is_none());
+    }
 }

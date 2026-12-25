@@ -11,10 +11,13 @@ export function computeWordStats(markdown: string): WordStats {
   // Strip fenced code blocks and markdown syntax tokens lightly for accurate reading counts
   const plain = markdown
     .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/~~~[\s\S]*?~~~/g, ' ')
     .replace(/`[^`]+`/g, ' ')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/[#>*_~\-]+/g, ' ');
+    .replace(/^\s*(?:[-*_]\s*){3,}$/gm, ' ')
+    .replace(/^\s*[-*+]\s+/gm, ' ')
+    .replace(/[#>*_~]+/g, ' ');
 
   const cjkMatches = plain.match(/[\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF]/g);
   const cjkChars = cjkMatches ? cjkMatches.length : 0;
@@ -32,17 +35,32 @@ export function computeWordStats(markdown: string): WordStats {
 export function extractOutline(markdown: string): OutlineItem[] {
   const lines = markdown.split(/\r?\n/);
   const items: OutlineItem[] = [];
-  let inFence = false;
+  let fenceChar: '`' | '~' | null = null;
+  let fenceLen = 0;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (/^\s*(```|~~~)/.test(line)) {
-      inFence = !inFence;
+    if (fenceChar === null) {
+      const openMatch = line.match(/^\s*(`{3,}|~{3,})(.*)$/);
+      if (openMatch) {
+        const marker = openMatch[1];
+        const info = openMatch[2];
+        if (marker[0] === '~' || !info.includes('`')) {
+          fenceChar = marker[0] as '`' | '~';
+          fenceLen = marker.length;
+          continue;
+        }
+      }
+    } else {
+      const closeMatch = line.match(/^\s*(`{3,}|~{3,})\s*$/);
+      if (closeMatch && closeMatch[1][0] === fenceChar && closeMatch[1].length >= fenceLen) {
+        fenceChar = null;
+        fenceLen = 0;
+      }
       continue;
     }
-    if (inFence) continue;
 
-    const m = line.match(/^(#{1,4})\s+(.+?)\s*#*$/);
+    const m = line.match(/^(#{1,4})\s+(.+?)(?:\s+#+)?\s*$/);
     if (m) {
       const level = m[1].length;
       const text = m[2].replace(/[*_`~]/g, '').trim();

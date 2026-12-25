@@ -186,6 +186,7 @@ export function FlomoNoteEditor({
             setCaretPos(e.currentTarget.selectionStart ?? value.length);
           }}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (suggestions.length > 0 && activeHashMatch) {
               if (e.key === 'ArrowDown') {
                 e.preventDefault();

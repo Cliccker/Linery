@@ -66,6 +66,7 @@ export function QuickSwitcher({ onSelectFile }: QuickSwitcherProps) {
             setActiveIdx(0);
           }}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === 'ArrowDown') {
               e.preventDefault();
               setActiveIdx((i) => Math.min(i + 1, Math.max(0, filtered.length - 1)));

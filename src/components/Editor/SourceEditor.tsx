@@ -45,11 +45,31 @@ export const SourceEditor = forwardRef<EditorHandle, SourceEditorProps>(
     const hostRef = useRef<HTMLDivElement | null>(null);
     const viewRef = useRef<EditorView | null>(null);
     const onChangeRef = useRef(onChange);
+    const isComposingRef = useRef(false);
+    const pendingMarkdownRef = useRef<string | null>(null);
     onChangeRef.current = onChange;
 
     useEffect(() => {
       const parent = hostRef.current;
       if (!parent) return;
+
+      isComposingRef.current = false;
+      pendingMarkdownRef.current = null;
+
+      const onCompStart = () => {
+        isComposingRef.current = true;
+      };
+      const onCompEnd = () => {
+        isComposingRef.current = false;
+        if (pendingMarkdownRef.current !== null) {
+          const md = viewRef.current?.state.doc.toString() ?? pendingMarkdownRef.current;
+          pendingMarkdownRef.current = null;
+          onChangeRef.current(md);
+        }
+      };
+
+      parent.addEventListener('compositionstart', onCompStart, true);
+      parent.addEventListener('compositionend', onCompEnd, true);
 
       const state = EditorState.create({
         doc: initialMarkdown,
@@ -65,7 +85,13 @@ export const SourceEditor = forwardRef<EditorHandle, SourceEditorProps>(
           keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {
-              onChangeRef.current(update.state.doc.toString());
+              const nextDoc = update.state.doc.toString();
+              if (isComposingRef.current || update.view.composing) {
+                pendingMarkdownRef.current = nextDoc;
+              } else {
+                pendingMarkdownRef.current = null;
+                onChangeRef.current(nextDoc);
+              }
             }
           }),
         ],
@@ -75,6 +101,10 @@ export const SourceEditor = forwardRef<EditorHandle, SourceEditorProps>(
       viewRef.current = view;
 
       return () => {
+        parent.removeEventListener('compositionstart', onCompStart, true);
+        parent.removeEventListener('compositionend', onCompEnd, true);
+        isComposingRef.current = false;
+        pendingMarkdownRef.current = null;
         view.destroy();
         viewRef.current = null;
       };

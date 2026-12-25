@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::time::Duration;
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -105,6 +106,7 @@ impl FlomoDb {
     }
 
     fn init_schema(&self) -> AppResult<()> {
+        self.conn.busy_timeout(Duration::from_secs(5))?;
         self.conn.execute_batch(
             r#"
             PRAGMA journal_mode = WAL;
@@ -809,5 +811,30 @@ mod tests {
         assert_eq!(stats.total_tags, 0);
         assert_eq!(tags.len(), 0);
         assert_eq!(stats.total_memos, 1);
+    }
+
+    #[test]
+    fn test_concurrent_connections_wait_for_busy_timeout() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("linery.db");
+
+        let db_a = FlomoDb::open(&db_path).unwrap();
+        let db_b = FlomoDb::open(&db_path).unwrap();
+
+        // Hold an active write lock on connection A briefly in a background thread
+        db_a.conn.execute_batch("BEGIN IMMEDIATE;").unwrap();
+        db_a.set_setting("writer_a", "ok").unwrap();
+
+        let holder = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            db_a.conn.execute_batch("COMMIT;").unwrap();
+        });
+
+        // Connection B must wait via busy_timeout instead of immediately failing with SQLITE_BUSY
+        db_b.set_setting("writer_b", "ok").unwrap();
+        holder.join().unwrap();
+
+        assert_eq!(db_b.get_setting("writer_a").unwrap().as_deref(), Some("ok"));
+        assert_eq!(db_b.get_setting("writer_b").unwrap().as_deref(), Some("ok"));
     }
 }

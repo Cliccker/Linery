@@ -128,6 +128,7 @@ export function LeftSidebar({
                 onChange={(e) => setRenamingValue(e.target.value)}
                 onBlur={handleRenameSubmit}
                 onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                   if (e.key === 'Enter') handleRenameSubmit();
                   if (e.key === 'Escape') setRenamingPath(null);
                 }}
@@ -221,6 +222,7 @@ export function LeftSidebar({
                   onChange={(e) => setCreatingName(e.target.value)}
                   onBlur={handleCreateSubmit}
                   onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                     if (e.key === 'Enter') handleCreateSubmit();
                     if (e.key === 'Escape') {
                       setCreatingKind(null);
@@ -309,6 +311,7 @@ export function LeftSidebar({
                     onChange={(e) => setCreatingName(e.target.value)}
                     onBlur={handleCreateSubmit}
                     onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
                       if (e.key === 'Enter') handleCreateSubmit();
                       if (e.key === 'Escape') {
                         setCreatingKind(null);

@@ -62,6 +62,11 @@ export const transcribePlugin: LineryPlugin = {
   TopbarBusyDot: TranscribeBusyDot,
   SettingsSection: TranscribePluginSettings,
   OverlayModals: TranscribeModal,
+  onDisable: () => {
+    useTranscribeStore.getState().setModalOpen(false);
+    api.asrCancelDownload().catch(() => {});
+    api.asrCancelTranscribe().catch(() => {});
+  },
   getLocalDataInfo: async () => {
     const status = await api.asrGetStatus();
     if (status.totalBytes <= 0) {
@@ -74,6 +79,10 @@ export const transcribePlugin: LineryPlugin = {
     };
   },
   clearLocalData: async () => {
+    await Promise.all([
+      api.asrCancelDownload().catch(() => {}),
+      api.asrCancelTranscribe().catch(() => {}),
+    ]);
     const reclaimed = await api.asrDeleteAssets();
     await useTranscribeStore.getState().refreshStatus();
     return reclaimed > 0

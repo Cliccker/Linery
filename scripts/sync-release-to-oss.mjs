@@ -23,6 +23,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 
 const DRY_RUN = process.argv.includes('--dry-run');
 const MULTIPART_THRESHOLD_BYTES = 5 * 1024 * 1024;
@@ -262,7 +263,13 @@ async function main() {
   console.log(`[oss] Sync completed for ${tag} (${ossBaseUrl}).`);
 }
 
-main().catch((err) => {
-  console.error('[oss] Sync failed:', err);
-  process.exit(1);
-});
+const isDirectRun =
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (isDirectRun) {
+  main().catch((err) => {
+    console.error('[oss] Sync failed:', err);
+    process.exit(1);
+  });
+}

@@ -6,6 +6,14 @@ use uuid::Uuid;
 
 use crate::error::{AppError, AppResult};
 
+struct TempDirGuard(PathBuf);
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 const PAPER_INK_EXPORT_CSS: &str = r#"
 :root {
   color-scheme: light;
@@ -200,6 +208,7 @@ pub fn export_with_pandoc(req: &PandocExportRequest) -> AppResult<PandocExportRe
     // Write current markdown buffer to a temporary input file so unsaved changes are exported too
     let temp_dir = std::env::temp_dir().join(format!("linery-pandoc-{}", Uuid::new_v4()));
     std::fs::create_dir_all(&temp_dir)?;
+    let _temp_guard = TempDirGuard(temp_dir.clone());
     let input_md = temp_dir.join("input.md");
     std::fs::write(&input_md, req.content.as_bytes())?;
 
@@ -300,7 +309,7 @@ pub fn export_with_pandoc(req: &PandocExportRequest) -> AppResult<PandocExportRe
         ))
     })?;
 
-    let _ = std::fs::remove_dir_all(&temp_dir);
+    drop(_temp_guard);
 
     let stdout = String::from_utf8_lossy(&output.stdout).to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).to_string();
@@ -378,5 +387,46 @@ mod tests {
         .unwrap();
         assert!(Path::new(&res_docx.output_path).exists());
         assert!(std::fs::metadata(&docx_out).unwrap().len() > 1000);
+    }
+
+    #[test]
+    fn test_export_with_pandoc_cleans_up_temp_dir_on_error() {
+        use std::collections::HashSet;
+
+        let list_pandoc_temp_dirs = || -> HashSet<String> {
+            std::fs::read_dir(std::env::temp_dir())
+                .unwrap()
+                .filter_map(|e| e.ok())
+                .filter_map(|e| e.file_name().into_string().ok())
+                .filter(|name| name.starts_with("linery-pandoc-"))
+                .collect()
+        };
+
+        let before = list_pandoc_temp_dirs();
+        let out_dir = tempdir().unwrap();
+        let out_file = out_dir.path().join("failed.html");
+
+        let res = export_with_pandoc(&PandocExportRequest {
+            content: "# 私密草稿\n\n不应残留在临时目录中。".to_string(),
+            source_path: None,
+            output_path: out_file.to_string_lossy().to_string(),
+            format: "html".to_string(),
+            toc: false,
+            number_sections: false,
+            embed_paper_css: true,
+            pdf_engine: None,
+            reference_doc: None,
+            extra_args: None,
+            pandoc_path: Some("nonexistent-pandoc-binary-for-unit-test".to_string()),
+        });
+        assert!(res.is_err());
+
+        let after = list_pandoc_temp_dirs();
+        let leaked: Vec<_> = after.difference(&before).cloned().collect();
+        assert!(
+            leaked.is_empty(),
+            "expected no leaked linery-pandoc-* temp dirs, found: {:?}",
+            leaked
+        );
     }
 }

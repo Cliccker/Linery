@@ -575,10 +575,18 @@ where
     let _ = fs::remove_file(&new_exe_path);
 
     let client = build_http_client(600)?;
-    let resp = tokio::select! {
-        res = client.get(&asset.url).send() => res.map_err(|e| map_reqwest_error(&e))?,
-        _ = cancel_notify.notified() => {
+    let resp = {
+        let cancel_wait = cancel_notify.notified();
+        tokio::pin!(cancel_wait);
+        cancel_wait.as_mut().enable();
+        if cancel_flag.load(Ordering::SeqCst) {
             return Err(AppError::Updater("已取消下载更新".to_string()));
+        }
+        tokio::select! {
+            res = client.get(&asset.url).send() => res.map_err(|e| map_reqwest_error(&e))?,
+            _ = &mut cancel_wait => {
+                return Err(AppError::Updater("已取消下载更新".to_string()));
+            }
         }
     };
 
@@ -605,6 +613,9 @@ where
 
     let mut resp = resp;
     loop {
+        let cancel_wait = cancel_notify.notified();
+        tokio::pin!(cancel_wait);
+        cancel_wait.as_mut().enable();
         if cancel_flag.load(Ordering::SeqCst) {
             drop(file);
             let _ = fs::remove_file(&zip_part_path);
@@ -616,7 +627,7 @@ where
                 let _ = fs::remove_file(&zip_part_path);
                 map_reqwest_error(&e)
             })?,
-            _ = cancel_notify.notified() => {
+            _ = &mut cancel_wait => {
                 drop(file);
                 let _ = fs::remove_file(&zip_part_path);
                 return Err(AppError::Updater("已取消下载更新".to_string()));
@@ -1336,5 +1347,51 @@ mod tests {
         .unwrap_err();
         assert!(cancel_err.to_string().contains("已取消"));
         assert!(!tmp.path().join("Linery_v0.5.1_portable.zip.part").exists());
+    }
+
+    #[tokio::test]
+    async fn portable_download_respects_pre_set_cancel_flag_before_send() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        // Stalled server: accepts TCP connection and holds it open without sending headers
+        let server_task = tokio::spawn(async move {
+            if let Ok((_stream, _)) = listener.accept().await {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+        });
+
+        let tmp = tempfile::tempdir().unwrap();
+        let asset = PortableUpdateAsset {
+            version: "0.5.2".to_string(),
+            published_at: None,
+            notes: None,
+            url: format!("http://{}/stalled.zip", addr),
+            sha256: None,
+            size: Some(1024),
+            release_url: GITHUB_RELEASES_URL.to_string(),
+        };
+
+        let cancel_flag = Arc::new(AtomicBool::new(true));
+        let cancel_notify = Arc::new(Notify::new());
+        // Simulate notify_waiters() firing before download_and_prepare_portable_exe registers a waiter
+        cancel_notify.notify_waiters();
+
+        let res = tokio::time::timeout(
+            Duration::from_millis(500),
+            download_and_prepare_portable_exe(
+                tmp.path(),
+                &asset,
+                cancel_flag,
+                cancel_notify,
+                |_| {},
+            ),
+        )
+        .await
+        .expect("download_and_prepare_portable_exe must return promptly when cancel_flag is pre-set");
+
+        let err = res.unwrap_err();
+        assert!(err.to_string().contains("已取消"));
+        server_task.abort();
     }
 }

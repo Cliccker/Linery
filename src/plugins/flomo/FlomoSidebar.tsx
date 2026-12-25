@@ -302,7 +302,7 @@ export function FlomoSidebar({ onInsertMarkdown }: FlomoSidebarProps) {
               <button
                 type="button"
                 onClick={() => setFlomoSelectedTag(null)}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-[var(--accent)] text-white"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-[var(--accent)] text-[var(--on-accent)]"
               >
                 <span>#{selectedTag}</span>
                 <X className="w-2.5 h-2.5" />
