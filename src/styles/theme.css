@@ -1550,6 +1550,29 @@ progress.ln-progress::-moz-progress-bar {
   }
 
   /* ─── Dialogue Plugin: Floating Composer ─── */
+  .ln-dialogue-box {
+    transition:
+      border-color var(--dur-fast) var(--ease-ink),
+      box-shadow var(--dur-fast) var(--ease-ink);
+  }
+
+  .ln-dialogue-box:has(.ln-dialogue-textarea:focus),
+  .ln-dialogue-box:has(.ln-dialogue-textarea:focus-visible) {
+    border-color: var(--accent);
+    box-shadow:
+      var(--shadow-popover),
+      0 0 0 2px color-mix(in oklab, var(--accent) 26%, transparent);
+  }
+
+  @supports not selector(:has(*)) {
+    .ln-dialogue-box:focus-within {
+      border-color: var(--accent);
+      box-shadow:
+        var(--shadow-popover),
+        0 0 0 2px color-mix(in oklab, var(--accent) 26%, transparent);
+    }
+  }
+
   .ln-dialogue-textarea {
     width: 100%;
     height: 100%;
@@ -1602,6 +1625,7 @@ progress.ln-progress::-moz-progress-bar {
   .ln-textarea,
   .ln-card-interactive,
   .ln-menu,
+  .ln-dialogue-box,
   .ln-image-fallback,
   .ln-image-fallback-retry,
   .ln-inline-image-fallback,

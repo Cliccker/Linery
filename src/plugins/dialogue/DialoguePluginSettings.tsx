@@ -145,7 +145,7 @@ export function DialoguePluginSettings() {
             发送快捷键
           </div>
           <div className="text-[11.5px] text-[var(--ink-secondary)] mt-0.5 leading-relaxed">
-            选择在悬浮对话框中发送句子到正文的按键方式。
+            选择在对话输入框中发送内容至正文的按键方式。
           </div>
         </div>
         <SegmentedControl
@@ -164,7 +164,7 @@ export function DialoguePluginSettings() {
             插入正文格式
           </div>
           <div className="text-[11.5px] text-[var(--ink-secondary)] mt-0.5 leading-relaxed">
-            发出内容写入文档时默认使用的排版样式，也可在对话框顶栏随时切换。
+            发送至正文时默认使用的排版样式，也可在对话输入框顶栏随时切换。
           </div>
         </div>
         <SegmentedControl
@@ -262,7 +262,7 @@ export function DialoguePluginSettings() {
       </div>
 
       <p className="text-[11.5px] text-[var(--ink-secondary)] leading-relaxed">
-        启用插件后，按 Ctrl / Cmd + Shift + D 或点击底部状态栏入口即可呼出可拖动、可缩放的悬浮对话框，发送的每一句都会直接落入当前文档。
+        按 Ctrl / Cmd + Shift + D，或从顶栏「插件」菜单与底部状态栏入口均可呼出对话输入框，发送的内容会直接插入当前文档。
       </p>
     </div>
   );

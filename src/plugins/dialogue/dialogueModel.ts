@@ -16,9 +16,9 @@ export const DIALOGUE_TYPING_SPEED_OPTIONS: ReadonlyArray<{
   desc: string;
 }> = [
   { level: 1, label: '慢速', desc: '从容舒缓，逐字显现' },
-  { level: 2, label: '适中', desc: '自然口语打字节奏' },
+  { level: 2, label: '适中', desc: '自然顺畅的打字节奏' },
   { level: 3, label: '快速', desc: '明快利落，快速打出' },
-  { level: 4, label: '直接输入', desc: '跳过逐字动画，立即落入正文' },
+  { level: 4, label: '直接输入', desc: '跳过逐字动画，立即插入正文' },
 ];
 
 export function clampTypingSpeed(value: unknown): DialogueTypingSpeed {
@@ -41,6 +41,8 @@ export interface ViewportBounds {
   bottomInset?: number;
   sideInset?: number;
 }
+
+export type DialogueResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 
 export const DIALOGUE_MIN_WIDTH = 280;
 export const DIALOGUE_MAX_WIDTH = 760;
@@ -122,6 +124,65 @@ export function clampBoxRect(
   const y = Math.round(Math.min(maxY, Math.max(topInset, rect.y)));
 
   return { x, y, width, height };
+}
+
+/**
+ * Computes an 8-direction resize while strictly anchoring the opposite edge(s)
+ * against min/max box constraints and viewport insets (zero opposite-edge drift).
+ */
+export function computeResizedBoxRect(
+  origin: DialogueBoxRect,
+  dir: DialogueResizeDirection,
+  dx: number,
+  dy: number,
+  viewport: ViewportBounds
+): DialogueBoxRect {
+  const topInset = viewport.topInset ?? 46;
+  const bottomInset = viewport.bottomInset ?? 34;
+  const sideInset = viewport.sideInset ?? 12;
+
+  const maxW = Math.max(
+    DIALOGUE_MIN_WIDTH,
+    Math.min(DIALOGUE_MAX_WIDTH, viewport.width - sideInset * 2)
+  );
+  const maxH = Math.max(
+    DIALOGUE_MIN_HEIGHT,
+    Math.min(DIALOGUE_MAX_HEIGHT, viewport.height - topInset - bottomInset)
+  );
+
+  let { x, y, width, height } = origin;
+
+  if (dir.includes('e')) {
+    const maxEastW = Math.max(
+      DIALOGUE_MIN_WIDTH,
+      Math.min(maxW, viewport.width - sideInset - origin.x)
+    );
+    width = Math.round(Math.min(maxEastW, Math.max(DIALOGUE_MIN_WIDTH, origin.width + dx)));
+  }
+
+  if (dir.includes('s')) {
+    const maxSouthH = Math.max(
+      DIALOGUE_MIN_HEIGHT,
+      Math.min(maxH, viewport.height - bottomInset - origin.y)
+    );
+    height = Math.round(Math.min(maxSouthH, Math.max(DIALOGUE_MIN_HEIGHT, origin.height + dy)));
+  }
+
+  if (dir.includes('w')) {
+    const right = origin.x + origin.width;
+    const maxWestW = Math.max(DIALOGUE_MIN_WIDTH, Math.min(maxW, right - sideInset));
+    width = Math.round(Math.min(maxWestW, Math.max(DIALOGUE_MIN_WIDTH, origin.width - dx)));
+    x = Math.round(right - width);
+  }
+
+  if (dir.includes('n')) {
+    const bottom = origin.y + origin.height;
+    const maxNorthH = Math.max(DIALOGUE_MIN_HEIGHT, Math.min(maxH, bottom - topInset));
+    height = Math.round(Math.min(maxNorthH, Math.max(DIALOGUE_MIN_HEIGHT, origin.height - dy)));
+    y = Math.round(bottom - height);
+  }
+
+  return clampBoxRect({ x, y, width, height }, viewport);
 }
 
 export function serializePrefs(prefs: DialoguePrefs): string {

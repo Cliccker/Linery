@@ -127,6 +127,7 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
   const pluginDataLoadedRef = useRef(false);
 
   const [pandocEnv, setPandocEnv] = useState<PandocEnvInfo | null>(null);
+  const [pandocDetecting, setPandocDetecting] = useState(false);
   const [pluginDataMap, setPluginDataMap] = useState<Record<string, PluginLocalDataInfo>>({});
   const [pluginDataLoading, setPluginDataLoading] = useState(false);
   const [clearingPluginId, setClearingPluginId] = useState<string | null>(null);
@@ -155,13 +156,24 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
     }
   }, []);
 
-  // Move focus cleanly into the full-window settings view when opened
+  // Move focus cleanly into the full-window settings view when opened and restore on close
   useEffect(() => {
     if (!open) return;
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const frame = window.requestAnimationFrame(() => {
       backBtnRef.current?.focus();
     });
-    return () => window.cancelAnimationFrame(frame);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      if (previouslyFocused) {
+        window.requestAnimationFrame(() => {
+          if (previouslyFocused.isConnected && !previouslyFocused.closest('[inert]')) {
+            previouslyFocused.focus();
+          }
+        });
+      }
+    };
   }, [open]);
 
   // Reset scroll to top when switching settings pages
@@ -184,6 +196,8 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
     if (!open) {
       lastDetectedPandocPathRef.current = null;
       pluginDataLoadedRef.current = false;
+      setPandocEnv(null);
+      setPandocDetecting(false);
       setSelectedPluginId(null);
     }
   }, [open]);
@@ -194,6 +208,7 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
     if (lastDetectedPandocPathRef.current === targetPath) return;
 
     let cancelled = false;
+    setPandocDetecting(true);
     const timer = window.setTimeout(() => {
       api
         .detectPandoc(targetPath || null)
@@ -202,7 +217,13 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
           lastDetectedPandocPathRef.current = targetPath;
           setPandocEnv(info);
         })
-        .catch(() => {});
+        .catch(() => {
+          if (cancelled) return;
+          setPandocEnv({ available: false, path: null, version: null, pdfEngines: [] });
+        })
+        .finally(() => {
+          if (!cancelled) setPandocDetecting(false);
+        });
     }, 150);
 
     return () => {
@@ -229,7 +250,7 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
     }
     setPluginEnabled(plugin.id, next);
     api.setSetting(`plugin.${plugin.id}.enabled`, String(next)).catch(() => {});
-    showToast(`${next ? '已启用' : '已关闭'}插件：${plugin.name}`, 'info');
+    showToast(`${next ? '已启用' : '已停用'}插件：${plugin.name}`, 'info');
   };
 
   const togglePlugin = async (pluginId: string, next: boolean) => {
@@ -264,7 +285,7 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
         plugin.onDisable?.();
         setPluginEnabled(plugin.id, false);
         api.setSetting(`plugin.${plugin.id}.enabled`, 'false').catch(() => {});
-        showToast(msg || `已关闭「${plugin.name}」并清理本地数据`, 'info');
+        showToast(msg || `已停用「${plugin.name}」并清理本地数据`, 'info');
         await refreshPluginData();
       } catch (err) {
         showToast(`清理数据失败：${extractErrorMessage(err)}`, 'error');
@@ -330,9 +351,12 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
               <ArrowLeft className="w-4 h-4 text-[var(--ink-secondary)]" aria-hidden="true" />
               <span>返回写作</span>
             </button>
-            <kbd className="px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] border border-[var(--border-hairline)] text-[10.5px] font-mono text-[var(--ink-secondary)]">
-              Esc
-            </kbd>
+            <div className="flex items-center gap-2">
+              <span className="text-[12px] font-medium text-[var(--ink-secondary)]">设置</span>
+              <kbd className="px-1.5 py-0.5 rounded bg-[var(--bg-subtle)] border border-[var(--border-hairline)] text-[10.5px] font-mono text-[var(--ink-secondary)]">
+                Esc
+              </kbd>
+            </div>
           </div>
 
           <nav
@@ -375,16 +399,7 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
             </div>
 
             {/* Group 2: Plugins + Direct Shortcuts to Enabled Plugins */}
-            <div className="flex flex-col gap-0.5">
-              <div className="px-2.5 pb-1 flex items-center justify-between">
-                <span className="text-[11px] font-medium text-[var(--ink-secondary)] tracking-wide">
-                  扩展
-                </span>
-                <span className="text-[11px] text-[var(--ink-secondary)] tabular-nums">
-                  {activePluginsList.length} / {BUILTIN_PLUGINS.length}
-                </span>
-              </div>
-
+            <div className="pt-3 border-t border-[var(--border-hairline)] flex flex-col gap-0.5">
               <button
                 type="button"
                 aria-current={tab === 'plugins' && selectedPluginId === null ? 'page' : undefined}
@@ -392,21 +407,26 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                   setTab('plugins');
                   setSelectedPluginId(null);
                 }}
-                className={`flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] text-left transition-colors cursor-pointer ${
+                className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-[13px] text-left transition-colors cursor-pointer ${
                   tab === 'plugins' && selectedPluginId === null
                     ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
                     : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]'
                 }`}
               >
-                <Puzzle
-                  className={`w-4 h-4 shrink-0 ${
-                    tab === 'plugins' && selectedPluginId === null
-                      ? 'text-[var(--accent)]'
-                      : 'text-[var(--ink-muted)]'
-                  }`}
-                  aria-hidden="true"
-                />
-                <span className="truncate">全部插件</span>
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Puzzle
+                    className={`w-4 h-4 shrink-0 ${
+                      tab === 'plugins' && selectedPluginId === null
+                        ? 'text-[var(--accent)]'
+                        : 'text-[var(--ink-muted)]'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">插件</span>
+                </span>
+                <span className="text-[11px] text-[var(--ink-secondary)] tabular-nums shrink-0">
+                  {activePluginsList.length} / {BUILTIN_PLUGINS.length}
+                </span>
               </button>
 
               {activePluginsList.length > 0 && (
@@ -630,7 +650,9 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                     Pandoc 导出
                   </h1>
                   <p className="text-[12.5px] text-[var(--ink-secondary)] mt-1">
-                    {pandocEnv?.available
+                    {pandocDetecting || pandocEnv === null
+                      ? '正在检测 Pandoc 环境…'
+                      : pandocEnv.available
                       ? `已就绪：${pandocEnv.version ?? 'Pandoc'}${
                           pandocEnv.pdfEngines.length > 0
                             ? ` · PDF 引擎：${pandocEnv.pdfEngines.join(', ')}`
@@ -663,12 +685,12 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                         onChange={(e) => updatePref('pandocDefaultFormat', e.target.value)}
                         className="ln-select px-3 py-2 text-[12.5px]"
                       >
-                        <option value="docx">Word (.docx)</option>
-                        <option value="html">独立 HTML (.html)</option>
-                        <option value="pdf">PDF (.pdf)</option>
-                        <option value="epub">EPUB (.epub)</option>
+                        <option value="docx">Word 文档 (.docx)</option>
+                        <option value="html">网页文档 (.html)</option>
+                        <option value="pdf">PDF 文档 (.pdf)</option>
+                        <option value="epub">电子书 (.epub)</option>
                         <option value="latex">LaTeX (.tex)</option>
-                        <option value="rtf">RTF (.rtf)</option>
+                        <option value="rtf">RTF 富文本 (.rtf)</option>
                       </select>
                     </label>
 
@@ -728,7 +750,7 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                         }
                         className="accent-[var(--accent)]"
                       />
-                      <span>导出时默认章节编号</span>
+                      <span>导出时默认启用章节自动编号</span>
                     </label>
                     <label className="flex items-center gap-2.5 cursor-pointer">
                       <input
@@ -739,7 +761,7 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                         }
                         className="accent-[var(--accent)]"
                       />
-                      <span>导出 HTML 时默认内嵌纸墨阅读样式</span>
+                      <span>导出网页文档时默认内嵌纸墨阅读样式</span>
                     </label>
                   </div>
                 </section>
@@ -768,7 +790,7 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                             onClick={() => setSelectedPluginId(null)}
                             className="-ml-1.5"
                           >
-                            全部插件
+                            插件
                           </Button>
                         </div>
                         <div className="flex items-start justify-between gap-4">
@@ -830,7 +852,7 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                             </Suspense>
                           ) : (
                             <div className="text-[12.5px] text-[var(--ink-secondary)]">
-                              启用右上角开关后，即可配置该插件的详细选项。
+                              开启右上角开关后，即可配置该插件的详细选项。
                             </div>
                           )}
                         </div>
@@ -884,10 +906,10 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                           id="settings-view-title"
                           className="text-[20px] font-semibold tracking-tight text-[var(--ink-primary)]"
                         >
-                          全部插件
+                          插件
                         </h1>
                         <p className="text-[12.5px] text-[var(--ink-secondary)] mt-1">
-                          按需开启扩展能力，点击卡片可进入详细配置；停用插件后不会在编辑界面留下残留。
+                          按需启用插件，点击卡片可进入详细配置；停用插件后不会在编辑界面留下残留。
                         </p>
                       </div>
                       <span className="ln-badge tabular-nums shrink-0">
@@ -1055,7 +1077,7 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                         启动时自动检查更新
                       </div>
                       <div className="text-[12px] text-[var(--ink-secondary)] mt-0.5">
-                        发现新版本时启动弹出提示，关闭后仍可随时手动检查
+                        启动时发现新版本将自动提示，关闭后仍可随时手动检查
                       </div>
                     </div>
                     <Switch
@@ -1130,10 +1152,10 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                 id="disable-plugin-dialog-title"
                 className="text-[15px] font-semibold text-[var(--ink-primary)]"
               >
-                关闭「{pendingDisable.plugin.name}」
+                停用「{pendingDisable.plugin.name}」
               </h2>
               <p className="text-[12.5px] text-[var(--ink-secondary)] leading-relaxed">
-                该插件在本地保存了数据（{pendingDisable.info.summary}）。关闭插件默认保留这些数据，下次启用后可直接继续使用。
+                该插件在本地保存了数据（{pendingDisable.info.summary}）。停用插件默认保留这些数据，下次启用后可直接继续使用。
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
@@ -1145,7 +1167,7 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                 size="sm"
                 onClick={() => handleConfirmDisable(true)}
               >
-                清理数据并关闭
+                清理数据并停用
               </Button>
               <Button
                 variant="primary"
@@ -1153,7 +1175,7 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
                 autoFocus
                 onClick={() => handleConfirmDisable(false)}
               >
-                保留数据并关闭
+                保留数据并停用
               </Button>
             </div>
           </div>

@@ -5,6 +5,7 @@ import {
   useState,
   type FormEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import {
@@ -20,10 +21,10 @@ import { prefersReducedMotion } from '../../lib/revealAnimation';
 import {
   clampBoxRect,
   computeDefaultBoxRect,
-  DIALOGUE_MIN_HEIGHT,
-  DIALOGUE_MIN_WIDTH,
+  computeResizedBoxRect,
   formatDialogueForInsert,
   type DialogueBoxRect,
+  type DialogueResizeDirection,
   type ViewportBounds,
 } from './dialogueModel';
 import { useDialogueStore } from './useDialogueStore';
@@ -32,8 +33,6 @@ interface DialogueFloatingBoxProps {
   onInsertMarkdown: (md: string, opts?: InsertMarkdownOptions) => void;
   getEditorDropRect?: () => DOMRect | null;
 }
-
-type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 
 type InteractionState =
   | {
@@ -45,7 +44,7 @@ type InteractionState =
     }
   | {
       kind: 'resize';
-      dir: ResizeDirection;
+      dir: DialogueResizeDirection;
       pointerId: number;
       startClientX: number;
       startClientY: number;
@@ -87,23 +86,29 @@ export function DialogueFloatingBox({
 
   const boxRef = useRef<HTMLElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const isComposingRef = useRef(false);
   const interactionRef = useRef<InteractionState | null>(null);
+  const getEditorDropRectRef = useRef(getEditorDropRect);
+  getEditorDropRectRef.current = getEditorDropRect;
   const liveRectRef = useRef<DialogueBoxRect>(liveRect);
   liveRectRef.current = liveRect;
 
-  // Sync rect when opened or when reset to default
+  // Sync rect when opened or when reset to default (never override an active drag/resize)
   useEffect(() => {
-    if (!open) return;
+    if (!open || interactionRef.current !== null) return;
     const vp = getViewportBounds();
     const next = storedRect
       ? clampBoxRect(storedRect, vp)
-      : computeDefaultBoxRect(vp, getEditorDropRect?.());
+      : computeDefaultBoxRect(vp, getEditorDropRectRef.current?.());
     setLiveRect(next);
-  }, [open, storedRect, getEditorDropRect]);
+  }, [open, storedRect]);
 
   // Focus composer when opened
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      isComposingRef.current = false;
+      return;
+    }
     const frame = window.requestAnimationFrame(() => {
       composerRef.current?.focus();
     });
@@ -114,6 +119,7 @@ export function DialogueFloatingBox({
   useEffect(() => {
     if (!open) return;
     const onResize = () => {
+      if (interactionRef.current !== null) return;
       const vp = getViewportBounds();
       setLiveRect((prev) => clampBoxRect(prev, vp));
     };
@@ -162,6 +168,9 @@ export function DialogueFloatingBox({
   );
 
   const handleComposerKeyDown = (e: ReactKeyboardEvent<HTMLTextAreaElement>) => {
+    if (isComposingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) {
+      return;
+    }
     if (e.key === 'Escape') {
       e.preventDefault();
       closeBox();
@@ -173,7 +182,6 @@ export function DialogueFloatingBox({
     if (prefs.sendKey === 'mod-enter') {
       if (mod) {
         e.preventDefault();
-        if (e.nativeEvent.isComposing || e.keyCode === 229) return;
         handleSubmit();
       }
       return;
@@ -181,7 +189,6 @@ export function DialogueFloatingBox({
 
     if (!e.shiftKey) {
       e.preventDefault();
-      if (e.nativeEvent.isComposing || e.keyCode === 229) return;
       handleSubmit();
     }
   };
@@ -201,7 +208,7 @@ export function DialogueFloatingBox({
     setIsInteracting(true);
   };
 
-  const beginResize = (dir: ResizeDirection) => (e: ReactPointerEvent<HTMLDivElement>) => {
+  const beginResize = (dir: DialogueResizeDirection) => (e: ReactPointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
@@ -239,27 +246,7 @@ export function DialogueFloatingBox({
       return;
     }
 
-    let { x, y, width, height } = active.origin;
-    const { dir } = active;
-
-    if (dir.includes('e')) {
-      width = active.origin.width + dx;
-    }
-    if (dir.includes('s')) {
-      height = active.origin.height + dy;
-    }
-    if (dir.includes('w')) {
-      const clampedW = Math.max(DIALOGUE_MIN_WIDTH, active.origin.width - dx);
-      x = active.origin.x + (active.origin.width - clampedW);
-      width = clampedW;
-    }
-    if (dir.includes('n')) {
-      const clampedH = Math.max(DIALOGUE_MIN_HEIGHT, active.origin.height - dy);
-      y = active.origin.y + (active.origin.height - clampedH);
-      height = clampedH;
-    }
-
-    setLiveRect(clampBoxRect({ x, y, width, height }, vp));
+    setLiveRect(computeResizedBoxRect(active.origin, active.dir, dx, dy, vp));
   };
 
   const endInteraction = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -278,8 +265,13 @@ export function DialogueFloatingBox({
   const handleResetPosition = () => {
     resetBoxRect();
     const vp = getViewportBounds();
-    setLiveRect(computeDefaultBoxRect(vp, getEditorDropRect?.()));
+    setLiveRect(computeDefaultBoxRect(vp, getEditorDropRectRef.current?.()));
     composerRef.current?.focus();
+  };
+
+  const handleHeaderDoubleClick = (e: ReactMouseEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement | null)?.closest('button')) return;
+    handleResetPosition();
   };
 
   const isQuoteMode = prefs.insertStyle === 'blockquote';
@@ -296,8 +288,8 @@ export function DialogueFloatingBox({
         width: `${liveRect.width}px`,
         height: `${liveRect.height}px`,
       }}
-      className={`fixed z-40 flex flex-col rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-strong)] shadow-[var(--shadow-popover)] overflow-hidden ${
-        isInteracting ? 'select-none' : 'ln-dialogue-float-in'
+      className={`ln-dialogue-box ln-dialogue-float-in fixed z-40 flex flex-col rounded-2xl bg-[var(--bg-elevated)] border border-[var(--border-strong)] shadow-[var(--shadow-popover)] overflow-hidden ${
+        isInteracting ? 'select-none' : ''
       }`}
     >
       {/* Draggable Header Bar */}
@@ -306,7 +298,7 @@ export function DialogueFloatingBox({
         onPointerMove={handlePointerMove}
         onPointerUp={endInteraction}
         onPointerCancel={endInteraction}
-        onDoubleClick={handleResetPosition}
+        onDoubleClick={handleHeaderDoubleClick}
         title="拖动移动位置，双击恢复默认位置与大小"
         className="h-[34px] shrink-0 px-3 bg-[var(--bg-sidebar)] border-b border-[var(--border-hairline)] flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing select-none"
       >
@@ -316,7 +308,7 @@ export function DialogueFloatingBox({
             aria-hidden="true"
           />
           <span className="text-[12px] font-medium text-[var(--ink-primary)] truncate">
-            对话输入
+            对话输入框
           </span>
           {sentCount > 0 && (
             <span className="ln-badge tabular-nums">{sentCount} 句</span>
@@ -352,8 +344,8 @@ export function DialogueFloatingBox({
 
           <IconButton
             onClick={closeBox}
-            title="收起对话输入 (Ctrl+Shift+D)"
-            aria-label="收起对话输入"
+            title="收起对话输入框 (Ctrl+Shift+D)"
+            aria-label="收起对话输入框"
             className="w-6 h-6"
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
@@ -370,20 +362,25 @@ export function DialogueFloatingBox({
           ref={composerRef}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
+          onCompositionStart={() => {
+            isComposingRef.current = true;
+          }}
+          onCompositionEnd={() => {
+            isComposingRef.current = false;
+          }}
+          onBlur={() => {
+            isComposingRef.current = false;
+          }}
           onKeyDown={handleComposerKeyDown}
-          aria-label="对话输入框"
-          placeholder={
-            prefs.sendKey === 'mod-enter'
-              ? '像聊天一样说出来，Ctrl+Enter 发送进正文…'
-              : '像聊天一样说出来，Enter 直接发送进正文…'
-          }
+          aria-label="对话输入内容"
+          placeholder="输入内容，发送至当前文档…"
           className="ln-dialogue-textarea ln-scroll flex-1 min-h-0 w-full bg-transparent border-0 resize-none text-[13.5px] leading-[1.6] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)]"
         />
 
         <div className="shrink-0 flex items-center justify-between gap-2 pt-0.5 pr-3">
           <span className="text-[11px] text-[var(--ink-secondary)] truncate select-none">
             {prefs.sendKey === 'mod-enter'
-              ? 'Ctrl+Enter 发送'
+              ? 'Ctrl+Enter 发送 · Enter 换行'
               : 'Enter 发送 · Shift+Enter 换行'}
           </span>
 
@@ -466,7 +463,7 @@ export function DialogueFloatingBox({
         onPointerUp={endInteraction}
         onPointerCancel={endInteraction}
         title="拖动调整大小"
-        aria-label="拖动调整对话框大小"
+        aria-label="拖动调整对话输入框大小"
         role="separator"
         className="absolute bottom-0 right-0 w-4 h-4 cursor-nwse-resize flex items-end justify-end p-1 text-[var(--ink-muted)] hover:text-[var(--accent)] transition-colors"
       >

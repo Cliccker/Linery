@@ -85,26 +85,84 @@ function getOrCreateTypingHighlight(): {
   return { registry, highlight };
 }
 
-function collectCharSteps(elements: readonly HTMLElement[]): CharStep[] {
+export type RevealTarget = HTMLElement | Range;
+
+function isRangeTarget(target: RevealTarget): target is Range {
+  return (
+    typeof (target as Range).startContainer !== 'undefined' &&
+    typeof (target as Range).endContainer !== 'undefined' &&
+    typeof (target as Range).startOffset === 'number' &&
+    typeof (target as Range).endOffset === 'number'
+  );
+}
+
+function pushTextSliceSteps(
+  textNode: Text,
+  startOffset: number,
+  endOffset: number,
+  steps: CharStep[]
+) {
+  const data = textNode.data;
+  const start = Math.max(0, Math.min(startOffset, data.length));
+  const end = Math.max(start, Math.min(endOffset, data.length));
+  if (start >= end) return;
+
+  let offset = start;
+  for (const ch of data.slice(start, end)) {
+    const nextOffset = offset + ch.length;
+    steps.push({
+      node: textNode,
+      startOffset: offset,
+      endOffset: nextOffset,
+      char: ch,
+    });
+    offset = nextOffset;
+  }
+}
+
+function collectCharSteps(targets: readonly RevealTarget[]): CharStep[] {
   const steps: CharStep[] = [];
-  for (const el of elements) {
-    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (const target of targets) {
+    if (isRangeTarget(target)) {
+      if (
+        target.startContainer === target.endContainer &&
+        target.startContainer.nodeType === 3
+      ) {
+        pushTextSliceSteps(
+          target.startContainer as Text,
+          target.startOffset,
+          target.endOffset,
+          steps
+        );
+        continue;
+      }
+      const root = target.commonAncestorContainer;
+      if (!root) continue;
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let current = walker.nextNode();
+      while (current) {
+        const textNode = current as Text;
+        const intersects =
+          typeof target.intersectsNode === 'function'
+            ? target.intersectsNode(textNode)
+            : true;
+        if (intersects && textNode.data.length > 0) {
+          const start = textNode === target.startContainer ? target.startOffset : 0;
+          const end =
+            textNode === target.endContainer ? target.endOffset : textNode.data.length;
+          pushTextSliceSteps(textNode, start, end, steps);
+        }
+        current = walker.nextNode();
+      }
+      continue;
+    }
+
+    const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
     let current = walker.nextNode();
     while (current) {
       const textNode = current as Text;
-      const data = textNode.data;
-      if (data.length > 0) {
-        let offset = 0;
-        for (const ch of data) {
-          const nextOffset = offset + ch.length;
-          steps.push({
-            node: textNode,
-            startOffset: offset,
-            endOffset: nextOffset,
-            char: ch,
-          });
-          offset = nextOffset;
-        }
+      if (textNode.data.length > 0) {
+        pushTextSliceSteps(textNode, 0, textNode.data.length, steps);
       }
       current = walker.nextNode();
     }
@@ -118,14 +176,21 @@ function collectCharSteps(elements: readonly HTMLElement[]): CharStep[] {
  * inside ProseMirror / CodeMirror (powered by CSS Custom Highlight API).
  */
 export function animateTypewriterReveal(
-  elements: readonly HTMLElement[],
-  opts?: { speedLevel?: TypewriterSpeedLevel }
+  targets: readonly RevealTarget[],
+  opts?: {
+    speedLevel?: TypewriterSpeedLevel;
+    clipContainer?: HTMLElement | null;
+  }
 ): () => void {
   const noop = () => {};
   const timing = getTypewriterTiming(opts?.speedLevel ?? 2);
-  if (!timing || elements.length === 0 || prefersReducedMotion()) return noop;
+  if (!timing || targets.length === 0 || prefersReducedMotion()) return noop;
 
-  const connected = elements.filter((el) => el.isConnected);
+  const connected = targets.filter((target) =>
+    isRangeTarget(target)
+      ? Boolean(target.startContainer?.isConnected && target.endContainer?.isConnected)
+      : target.isConnected
+  );
   if (connected.length === 0) return noop;
 
   const steps = collectCharSteps(connected);
@@ -133,9 +198,9 @@ export function animateTypewriterReveal(
 
   const hlHandle = getOrCreateTypingHighlight();
   if (!hlHandle) {
-    for (const el of connected) {
-      if (typeof el.animate === 'function') {
-        el.animate([{ opacity: 0.2 }, { opacity: 1 }], {
+    for (const target of connected) {
+      if (!isRangeTarget(target) && typeof target.animate === 'function') {
+        target.animate([{ opacity: 0.2 }, { opacity: 1 }], {
           duration: 300,
           easing: 'ease-out',
         });
@@ -161,22 +226,12 @@ export function animateTypewriterReveal(
   caretEl.setAttribute('aria-hidden', 'true');
   document.body.appendChild(caretEl);
 
+  const clipEl = opts?.clipContainer ?? null;
   let revealed = 0;
   let lastTickAt = performance.now();
   let accumulator = 0;
   let rafId = 0;
   let finished = false;
-
-  const cleanup = () => {
-    if (finished) return;
-    finished = true;
-    if (rafId) window.cancelAnimationFrame(rafId);
-    highlight.delete(hiddenRange);
-    if (highlight.size === 0) {
-      registry.delete(TYPING_HIGHLIGHT_NAME);
-    }
-    caretEl.remove();
-  };
 
   const positionCaret = () => {
     const rects = hiddenRange.getClientRects();
@@ -185,11 +240,59 @@ export function animateTypewriterReveal(
       caretEl.style.opacity = '0';
       return;
     }
+
+    const rawTop = first.top + 2;
+    const rawHeight = Math.max(14, Math.round(first.height - 4));
+    const rawBottom = rawTop + rawHeight;
+
+    if (clipEl && clipEl.isConnected) {
+      const clip = clipEl.getBoundingClientRect();
+      if (
+        rawBottom <= clip.top ||
+        rawTop >= clip.bottom ||
+        first.left < clip.left ||
+        first.left > clip.right
+      ) {
+        caretEl.style.opacity = '0';
+        return;
+      }
+      const clampedTop = Math.max(rawTop, clip.top);
+      const clampedBottom = Math.min(rawBottom, clip.bottom);
+      const visibleHeight = Math.round(clampedBottom - clampedTop);
+      if (visibleHeight <= 2) {
+        caretEl.style.opacity = '0';
+        return;
+      }
+      caretEl.style.opacity = '0.85';
+      caretEl.style.transform = `translate3d(${Math.round(first.left)}px, ${Math.round(
+        clampedTop
+      )}px, 0)`;
+      caretEl.style.height = `${visibleHeight}px`;
+      return;
+    }
+
     caretEl.style.opacity = '0.85';
     caretEl.style.transform = `translate3d(${Math.round(first.left)}px, ${Math.round(
-      first.top + 2
+      rawTop
     )}px, 0)`;
-    caretEl.style.height = `${Math.max(14, Math.round(first.height - 4))}px`;
+    caretEl.style.height = `${rawHeight}px`;
+  };
+
+  const onClipScroll = () => {
+    if (!finished) positionCaret();
+  };
+  clipEl?.addEventListener('scroll', onClipScroll, { passive: true });
+
+  const cleanup = () => {
+    if (finished) return;
+    finished = true;
+    if (rafId) window.cancelAnimationFrame(rafId);
+    clipEl?.removeEventListener('scroll', onClipScroll);
+    highlight.delete(hiddenRange);
+    if (highlight.size === 0) {
+      registry.delete(TYPING_HIGHLIGHT_NAME);
+    }
+    caretEl.remove();
   };
 
   positionCaret();

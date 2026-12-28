@@ -80,7 +80,7 @@ export const dialoguePlugin: LineryPlugin = {
   id: 'dialogue',
   name: '对话输入',
   description:
-    '提供可自由拖动与缩放的悬浮对话框，像聊天一样一句句直接发送进正文，与右侧 flomo 卡片互不干扰。',
+    '提供可自由拖动与缩放的对话输入框，将内容逐句发送至正文，与右侧 flomo 卡片互不干扰。',
   version: '0.1.0',
   defaultEnabled: false,
   Icon: MessageSquareText,

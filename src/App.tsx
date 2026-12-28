@@ -28,6 +28,7 @@ import {
 import { Topbar } from './components/Topbar';
 import { LeftSidebar } from './components/Sidebar/LeftSidebar';
 import { EditorContainer, type EditorHandle } from './components/Editor/EditorContainer';
+import type { InsertMarkdownOptions } from './components/Editor/types';
 import { StatusBar } from './components/StatusBar';
 import { Button, IconButton } from './components/ui';
 import { BUILTIN_PLUGINS, getEnabledPlugins } from './plugins/registry';
@@ -116,6 +117,16 @@ export default function App() {
 
   const editorRef = useRef<EditorHandle | null>(null);
   const editorHostRef = useRef<HTMLDivElement | null>(null);
+  const handleInsertMarkdown = useCallback(
+    (md: string, opts?: InsertMarkdownOptions) => {
+      editorRef.current?.insertMarkdown(md, opts);
+    },
+    []
+  );
+  const getEditorDropRect = useCallback(
+    () => editorHostRef.current?.getBoundingClientRect() ?? null,
+    []
+  );
   const [unsavedDraftFileName, setUnsavedDraftFileName] = useState<string | null>(null);
   const unsavedDraftResolverRef = useRef<((choice: UnsavedDraftChoice) => void) | null>(null);
   const lastCheckpointAtRef = useRef(0);
@@ -944,6 +955,7 @@ export default function App() {
       const isSettingsOpen = useAppStore.getState().settingsModalOpen;
 
       if (mod && e.key === ',') {
+        if (document.querySelector('dialog[open]')) return;
         e.preventDefault();
         if (isSettingsOpen) {
           setSettingsModalOpen(false);
@@ -1045,6 +1057,11 @@ export default function App() {
       }
       className="h-screen w-screen flex flex-col overflow-hidden bg-[var(--bg-canvas)] text-[var(--ink-primary)]"
     >
+      <div
+        inert={settingsModalOpen || undefined}
+        aria-hidden={settingsModalOpen || undefined}
+        className="flex-1 min-h-0 flex flex-col overflow-hidden"
+      >
       <Topbar
         onNewFile={handleNewDraft}
         onOpenFile={handleOpenSingleFile}
@@ -1187,8 +1204,8 @@ export default function App() {
               return EditorBottomPanel ? (
                 <EditorBottomPanel
                   key={plugin.id}
-                  onInsertMarkdown={(md, opts) => editorRef.current?.insertMarkdown(md, opts)}
-                  getEditorDropRect={() => editorHostRef.current?.getBoundingClientRect() ?? null}
+                  onInsertMarkdown={handleInsertMarkdown}
+                  getEditorDropRect={getEditorDropRect}
                 />
               ) : null;
             })}
@@ -1201,7 +1218,7 @@ export default function App() {
             return RightSidebar ? (
               <RightSidebar
                 key={plugin.id}
-                onInsertMarkdown={(md) => editorRef.current?.insertMarkdown(md)}
+                onInsertMarkdown={handleInsertMarkdown}
               />
             ) : null;
           })}
@@ -1219,6 +1236,7 @@ export default function App() {
           })}
         </Suspense>
       )}
+      </div>
 
       {/* Core Modals (lazily loaded & mounted only when open) */}
       <Suspense fallback={null}>

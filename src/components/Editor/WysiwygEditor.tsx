@@ -1,11 +1,13 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { Crepe, CrepeFeature } from '@milkdown/crepe';
 import { editorViewCtx, parserCtx } from '@milkdown/kit/core';
-import { Slice } from '@milkdown/kit/prose/model';
-import { TextSelection } from '@milkdown/kit/prose/state';
 import { replaceAll } from '@milkdown/kit/utils';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { CREPE_ZH_CN_FEATURE_CONFIGS } from '../../lib/editorLocale';
+import {
+  buildWysiwygInsertTransaction,
+  collectInsertedTextSpans,
+} from '../../lib/editorInsert';
 import {
   animateTypewriterReveal,
   prefersReducedMotion,
@@ -203,6 +205,7 @@ export const WysiwygEditor = forwardRef<EditorHandle, WysiwygEditorProps>(
     const isComposingRef = useRef(false);
     const pendingMarkdownRef = useRef<string | null>(null);
     const hasUserCursorRef = useRef(false);
+    const revealCleanupRef = useRef<(() => void) | null>(null);
 
     const resolvedCacheRef = useRef<Map<string, ResolvedLocalAsset>>(new Map());
     const missingTokenMapRef = useRef<Map<string, MissingImageMeta>>(new Map());
@@ -503,6 +506,10 @@ export const WysiwygEditor = forwardRef<EditorHandle, WysiwygEditorProps>(
         root.removeEventListener('error', onCaptureImageError, true);
         root.removeEventListener('pointerdown', onMarkUserCursor, true);
         root.removeEventListener('keydown', onMarkUserCursor, true);
+        if (revealCleanupRef.current) {
+          revealCleanupRef.current();
+          revealCleanupRef.current = null;
+        }
         if (instance) {
           instance.destroy();
         } else if (crepe) {
@@ -540,148 +547,79 @@ export const WysiwygEditor = forwardRef<EditorHandle, WysiwygEditorProps>(
         if (!trimmed) return;
 
         try {
+          if (revealCleanupRef.current) {
+            revealCleanupRef.current();
+            revealCleanupRef.current = null;
+          }
+
           crepe.editor.action((ctx) => {
             const view = ctx.get(editorViewCtx);
             const parser = ctx.get(parserCtx);
             const parsed = parser(trimmed);
             if (!parsed || parsed.content.size === 0) return;
 
-            const { state } = view;
-            const { doc, selection } = state;
             const useCursor = hasUserCursorRef.current || view.hasFocus();
-
-            let tr = state.tr;
-            let revealStartPos = 0;
-            let revealEndPos = 0;
-
-            if (!useCursor) {
-              // No active cursor in the article: append cleanly to the end of the document
-              const lastChild = doc.lastChild;
-              const isTrailingEmptyPara =
-                lastChild !== null &&
-                lastChild.type.name === 'paragraph' &&
-                lastChild.content.size === 0;
-              if (isTrailingEmptyPara) {
-                revealStartPos = doc.content.size - lastChild.nodeSize;
-                tr = tr.replaceWith(revealStartPos, doc.content.size, parsed.content);
-              } else {
-                revealStartPos = doc.content.size;
-                tr = tr.insert(revealStartPos, parsed.content);
-              }
-              revealEndPos = tr.doc.content.size;
-              const endSelection = TextSelection.near(
-                tr.doc.resolve(tr.doc.content.size),
-                -1
-              );
-              tr = tr.setSelection(endSelection);
-              if (!opts?.scrollToInserted) {
-                tr = tr.scrollIntoView();
-              }
-            } else {
-              // Insert cleanly at/after the current cursor position
-              const { $from, empty } = selection;
-              const isEmptyTextblock =
-                empty &&
-                $from.parent.type.name === 'paragraph' &&
-                $from.parent.content.size === 0 &&
-                $from.depth > 0;
-              if (isEmptyTextblock) {
-                revealStartPos = $from.before();
-                tr = tr.replaceWith(revealStartPos, $from.after(), parsed.content);
-                revealEndPos = Math.min(
-                  tr.doc.content.size,
-                  revealStartPos + parsed.content.size
-                );
-                tr = tr.setSelection(
-                  TextSelection.near(tr.doc.resolve(revealEndPos), -1)
-                );
-                if (!opts?.scrollToInserted) {
-                  tr = tr.scrollIntoView();
-                }
-              } else if (
-                empty &&
-                $from.depth === 1 &&
-                $from.parent.isTextblock &&
-                $from.parentOffset === $from.parent.content.size
-              ) {
-                revealStartPos = $from.after(1);
-                tr = tr.insert(revealStartPos, parsed.content);
-                revealEndPos = Math.min(
-                  tr.doc.content.size,
-                  revealStartPos + parsed.content.size
-                );
-                tr = tr.setSelection(
-                  TextSelection.near(tr.doc.resolve(revealEndPos), -1)
-                );
-                if (!opts?.scrollToInserted) {
-                  tr = tr.scrollIntoView();
-                }
-              } else {
-                revealStartPos = selection.from;
-                tr = tr.replaceSelection(new Slice(parsed.content, 0, 0));
-                revealEndPos = tr.selection.to;
-                if (!opts?.scrollToInserted) {
-                  tr = tr.scrollIntoView();
-                }
-              }
-            }
+            // When no cursor is placed, append cleanly to view.state.doc.content.size
+            const { tr: rawTr, insertedFrom, insertedTo } = buildWysiwygInsertTransaction(
+              view.state,
+              parsed,
+              useCursor
+            );
+            const tr = opts?.scrollToInserted ? rawTr : rawTr.scrollIntoView();
 
             view.dispatch(tr);
             hasUserCursorRef.current = true;
 
             if (opts?.scrollToInserted || opts?.animateReveal) {
-              const targetElements: HTMLElement[] = [];
-              const seen = new Set<HTMLElement>();
-              const collectBlockAt = (pos: number) => {
-                const clamped = Math.max(0, Math.min(pos, view.state.doc.content.size));
-                const direct = view.nodeDOM(clamped);
-                let el: HTMLElement | null =
-                  direct instanceof HTMLElement ? direct : null;
-                if (!el) {
+              const spans = collectInsertedTextSpans(
+                view.state.doc,
+                insertedFrom,
+                insertedTo
+              );
+
+              if (opts?.scrollToInserted) {
+                const anchorPos =
+                  spans.length > 0
+                    ? spans[spans.length - 1].to
+                    : Math.max(0, view.state.selection.from);
+                let scrollEl: HTMLElement | null = null;
+                try {
+                  const domPos = view.domAtPos(
+                    Math.min(anchorPos, view.state.doc.content.size)
+                  );
+                  const node = domPos.node;
+                  scrollEl = node instanceof HTMLElement ? node : node.parentElement;
+                } catch {
+                  scrollEl = null;
+                }
+                if (scrollEl && scrollEl !== view.dom) {
+                  scrollEl.scrollIntoView({
+                    behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+                    block: 'center',
+                  });
+                }
+              }
+
+              if (opts?.animateReveal && spans.length > 0) {
+                const revealRanges: Range[] = [];
+                for (const span of spans) {
                   try {
-                    const domPos = view.domAtPos(Math.min(clamped + 1, view.state.doc.content.size));
-                    const node = domPos.node;
-                    el =
-                      node instanceof HTMLElement
-                        ? node
-                        : node.parentElement;
+                    const startDom = view.domAtPos(span.from);
+                    const endDom = view.domAtPos(span.to);
+                    const range = document.createRange();
+                    range.setStart(startDom.node, startDom.offset);
+                    range.setEnd(endDom.node, endDom.offset);
+                    revealRanges.push(range);
                   } catch {
-                    el = null;
+                    // ignore unmapped span
                   }
                 }
-                while (el && el.parentElement && el.parentElement !== view.dom) {
-                  el = el.parentElement;
+                if (revealRanges.length > 0) {
+                  revealCleanupRef.current = animateTypewriterReveal(revealRanges, {
+                    speedLevel: opts.revealSpeedLevel,
+                    clipContainer: containerRef.current,
+                  });
                 }
-                if (el && el !== view.dom && !seen.has(el)) {
-                  seen.add(el);
-                  targetElements.push(el);
-                }
-              };
-
-              const clampedStart = Math.max(0, Math.min(revealStartPos, view.state.doc.content.size));
-              const clampedEnd = Math.max(clampedStart, Math.min(revealEndPos, view.state.doc.content.size));
-              view.state.doc.nodesBetween(clampedStart, clampedEnd, (_node, pos, parent) => {
-                if (parent === view.state.doc) {
-                  collectBlockAt(pos);
-                  return false;
-                }
-                return true;
-              });
-              if (targetElements.length === 0) {
-                collectBlockAt(Math.max(0, view.state.selection.from - 1));
-              }
-
-              const lastInserted = targetElements[targetElements.length - 1];
-              if (opts?.scrollToInserted && lastInserted) {
-                lastInserted.scrollIntoView({
-                  behavior: prefersReducedMotion() ? 'auto' : 'smooth',
-                  block: 'center',
-                });
-              }
-              if (opts?.animateReveal && targetElements.length > 0) {
-                animateTypewriterReveal(targetElements, {
-                  speedLevel: opts.revealSpeedLevel,
-                });
               }
             }
 

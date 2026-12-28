@@ -115,6 +115,7 @@ export function Topbar({
   const leftSidebarOpen = useAppStore((s) => s.leftSidebarOpen);
   const focusMode = useAppStore((s) => s.focusMode);
   const enabledPlugins = useAppStore((s) => s.enabledPlugins);
+  const settingsModalOpen = useAppStore((s) => s.settingsModalOpen);
 
   const toggleLeftSidebar = useAppStore((s) => s.toggleLeftSidebar);
   const setMode = useAppStore((s) => s.setMode);
@@ -167,6 +168,13 @@ export function Topbar({
       window.removeEventListener('keydown', onKeyDown, true);
     };
   }, [openMenu, closeMenuAndRefocus]);
+
+  // Close active dropdown menu immediately when full-window Settings opens
+  useEffect(() => {
+    if (settingsModalOpen && openMenu !== null) {
+      setOpenMenu(null);
+    }
+  }, [settingsModalOpen, openMenu]);
 
   // Auto-focus first enabled menuitem when switching/opening categorical menus
   useEffect(() => {
@@ -624,6 +632,10 @@ export function Topbar({
                     </Fragment>
                   );
                 })
+              ) : activePlugins.length > 0 ? (
+                <div className="px-2.5 py-1.5 text-[12px] text-[var(--ink-secondary)] leading-relaxed">
+                  当前已启用插件无菜单入口，可在状态栏或设置中使用
+                </div>
               ) : (
                 <div className="px-2.5 py-1.5 text-[12px] text-[var(--ink-secondary)]">
                   暂无已启用插件

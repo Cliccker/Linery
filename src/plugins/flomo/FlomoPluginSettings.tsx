@@ -189,7 +189,7 @@ export function FlomoPluginSettings() {
       <div className="flex flex-col gap-1.5">
         <div className="flex items-center justify-between">
           <label htmlFor={tokenInputId} className="text-[12px] text-[var(--ink-secondary)]">
-            访问凭证（授权或 Token）
+            访问凭证（授权或密钥）
           </label>
           {hasToken && (
             <span className="text-[11px] text-[var(--sage)] inline-flex items-center gap-1">
@@ -204,8 +204,8 @@ export function FlomoPluginSettings() {
           onChange={(e) => setToken(e.target.value)}
           placeholder={
             hasToken
-              ? '已保存凭证（留空保持不变，输入新 Token 将覆盖）'
-              : '粘贴 flomo 后台「设置 → MCP / API → Token 连接」密钥'
+              ? '已保存凭证（留空保持不变，输入新密钥将覆盖）'
+              : '粘贴在 flomo 后台获取的访问密钥'
           }
           className="ln-input px-2.5 py-1.5 text-[12.5px]"
         />
@@ -283,12 +283,9 @@ export function FlomoPluginSettings() {
 
       {testResult && (
         <div role="status" className="ln-notice ln-notice-success flex flex-col gap-0.5">
-          <div className="font-medium">
-            连接成功：{testResult.serverName ?? 'flomo MCP'}{' '}
-            {testResult.serverVersion ? `v${testResult.serverVersion}` : ''}
-          </div>
-          <div className="text-[var(--ink-secondary)]">
-            已发现 {testResult.tools.length} 个工具：{testResult.tools.map((t) => t.name).join(', ')}
+          <div className="font-medium">连接成功，已就绪同步与写入能力</div>
+          <div className="text-[var(--ink-secondary)] tabular-nums">
+            可用 {testResult.tools.length} 项服务能力
           </div>
         </div>
       )}

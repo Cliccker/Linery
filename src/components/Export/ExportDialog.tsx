@@ -16,8 +16,8 @@ import { Button, IconButton } from '../ui';
 import type { PandocEnvInfo } from '../../types';
 
 const FORMAT_OPTIONS = [
-  { id: 'docx', label: 'Word 文档', ext: 'docx', desc: 'Microsoft Word (.docx)' },
-  { id: 'html', label: '网页文档', ext: 'html', desc: '单文件独立 HTML (.html)' },
+  { id: 'docx', label: 'Word 文档', ext: 'docx', desc: 'Word 文档 (.docx)' },
+  { id: 'html', label: '网页文档', ext: 'html', desc: '单文件网页 (.html)' },
   { id: 'pdf', label: 'PDF 文档', ext: 'pdf', desc: '需本地 PDF 引擎 (.pdf)' },
   { id: 'epub', label: '电子书', ext: 'epub', desc: 'EPUB 3 电子书 (.epub)' },
   { id: 'latex', label: 'LaTeX', ext: 'tex', desc: 'LaTeX 源码 (.tex)' },
@@ -53,6 +53,7 @@ export function ExportDialog() {
     if (open && !dialog.open) {
       setErrorMsg(null);
       setExportedPath(null);
+      setEnv(null);
       // Sync defaults from unified Settings each time dialog opens
       setFormat(preferences.pandocDefaultFormat);
       setToc(preferences.pandocDefaultToc);
@@ -68,7 +69,9 @@ export function ExportDialog() {
             setPdfEngine(info.pdfEngines[0]);
           }
         })
-        .catch(() => {});
+        .catch(() => {
+          setEnv({ available: false, path: null, version: null, pdfEngines: [] });
+        });
     } else if (!open && dialog.open) {
       dialog.close();
     }
@@ -132,7 +135,9 @@ export function ExportDialog() {
             导出文档
           </h1>
           <p className="text-[12px] text-[var(--ink-secondary)] mt-0.5">
-            {env?.available
+            {env === null
+              ? '正在检测 Pandoc 环境…'
+              : env.available
               ? `${env.version ?? 'Pandoc'} 已就绪`
               : '未检测到 Pandoc，请先安装，或在「设置 → Pandoc 导出」中指定路径'}
           </p>
@@ -211,7 +216,11 @@ export function ExportDialog() {
         {/* PDF Engine picker */}
         {format === 'pdf' && (
           <div className="p-3 rounded-lg bg-[var(--bg-sidebar)] border border-[var(--border-hairline)] text-[12.5px]">
-            {env && env.pdfEngines.length > 0 ? (
+            {env === null ? (
+              <p className="text-[var(--ink-secondary)] leading-relaxed">
+                正在检测本地 PDF 引擎…
+              </p>
+            ) : env.pdfEngines.length > 0 ? (
               <div className="flex items-center justify-between gap-3">
                 <label htmlFor={pdfEngineId} className="text-[var(--ink-secondary)]">
                   本地 PDF 引擎

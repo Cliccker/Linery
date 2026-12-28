@@ -24,7 +24,7 @@ export function TimerPluginSettings() {
       </div>
 
       <p className="text-[11.5px] text-[var(--ink-secondary)] leading-relaxed">
-        启用插件后，可在窗口底部状态栏右侧随时启动、暂停或重置计时；计时过程仅在内存中进行，不保存历史记录。
+        可在底部状态栏右侧随时启动、暂停或重置计时；关闭应用后计时自动清零，不保存历史记录。
       </p>
     </div>
   );

@@ -605,7 +605,11 @@ async fn cmd_flomo_oauth_login(
         app_opener
             .opener()
             .open_url(auth_url, None::<&str>)
-            .map_err(|e| AppError::McpAuth(format!("无法打开浏览器完成 OAuth 授权: {}", e)))
+            .map_err(|_| {
+                AppError::McpAuth(
+                    "无法打开浏览器完成登录授权，请检查系统默认浏览器设置后重试".to_string(),
+                )
+            })
     })
     .await?;
 

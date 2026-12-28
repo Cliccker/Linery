@@ -13,6 +13,7 @@ import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { search, searchKeymap } from '@codemirror/search';
 import { tags } from '@lezer/highlight';
 import { CODEMIRROR_ZH_CN_PHRASES } from '../../lib/editorLocale';
+import { computeSourceMarkdownInsert } from '../../lib/editorInsert';
 import { animateTypewriterReveal } from '../../lib/revealAnimation';
 import type { EditorHandle } from './types';
 
@@ -49,7 +50,20 @@ export const SourceEditor = forwardRef<EditorHandle, SourceEditorProps>(
     const isComposingRef = useRef(false);
     const pendingMarkdownRef = useRef<string | null>(null);
     const hasUserCursorRef = useRef(false);
+    const revealCleanupRef = useRef<(() => void) | null>(null);
+    const revealRafRef = useRef<number | null>(null);
     onChangeRef.current = onChange;
+
+    const stopRevealAnimation = () => {
+      if (revealRafRef.current !== null) {
+        window.cancelAnimationFrame(revealRafRef.current);
+        revealRafRef.current = null;
+      }
+      if (revealCleanupRef.current) {
+        revealCleanupRef.current();
+        revealCleanupRef.current = null;
+      }
+    };
 
     useEffect(() => {
       const parent = hostRef.current;
@@ -114,6 +128,7 @@ export const SourceEditor = forwardRef<EditorHandle, SourceEditorProps>(
         parent.removeEventListener('compositionend', onCompEnd, true);
         parent.removeEventListener('pointerdown', onMarkUserCursor, true);
         parent.removeEventListener('keydown', onMarkUserCursor, true);
+        stopRevealAnimation();
         isComposingRef.current = false;
         pendingMarkdownRef.current = null;
         view.destroy();
@@ -126,58 +141,40 @@ export const SourceEditor = forwardRef<EditorHandle, SourceEditorProps>(
       insertMarkdown: (md: string, opts) => {
         const view = viewRef.current;
         if (!view) return;
-        const cleaned = md.trim();
-        if (!cleaned) return;
 
-        const docLen = view.state.doc.length;
         const useCursor = hasUserCursorRef.current || view.hasFocus;
-        let from: number;
-        let to: number;
-        let insertText = md;
+        const plan = computeSourceMarkdownInsert(
+          view.state.doc.toString(),
+          view.state.selection.main,
+          md,
+          useCursor
+        );
+        if (!plan) return;
 
-        if (!useCursor) {
-          // No active cursor in source mode: append cleanly to the end of the document
-          const existing = view.state.doc.toString();
-          if (existing.trim().length === 0) {
-            from = 0;
-            to = docLen;
-            insertText = `${cleaned}\n`;
-          } else {
-            from = docLen;
-            to = docLen;
-            const sep = existing.endsWith('\n\n')
-              ? ''
-              : existing.endsWith('\n')
-              ? '\n'
-              : '\n\n';
-            insertText = `${sep}${cleaned}\n`;
-          }
-        } else {
-          ({ from, to } = view.state.selection.main);
-        }
-
-        const newEnd = from + insertText.length;
-        const textStartOffset = insertText.indexOf(cleaned);
-        const contentStart = from + Math.max(0, textStartOffset);
-        const contentEnd = Math.min(newEnd, contentStart + cleaned.length);
+        stopRevealAnimation();
 
         view.dispatch({
-          changes: { from, to, insert: insertText },
-          selection: { anchor: newEnd },
+          changes: { from: plan.from, to: plan.to, insert: plan.insert },
+          selection: { anchor: plan.anchor },
           effects: opts?.scrollToInserted
-            ? EditorView.scrollIntoView(contentEnd, { y: 'center' })
+            ? EditorView.scrollIntoView(plan.contentEnd, { y: 'center' })
             : undefined,
           scrollIntoView: !opts?.scrollToInserted,
         });
         hasUserCursorRef.current = true;
 
         if (opts?.animateReveal) {
-          window.requestAnimationFrame(() => {
+          revealRafRef.current = window.requestAnimationFrame(() => {
+            revealRafRef.current = null;
             const currentView = viewRef.current;
             if (!currentView) return;
             const docSize = currentView.state.doc.length;
-            const startLine = currentView.state.doc.lineAt(Math.min(contentStart, docSize)).number;
-            const endLine = currentView.state.doc.lineAt(Math.min(contentEnd, docSize)).number;
+            const startLine = currentView.state.doc.lineAt(
+              Math.min(plan.contentStart, docSize)
+            ).number;
+            const endLine = currentView.state.doc.lineAt(
+              Math.min(plan.contentEnd, docSize)
+            ).number;
             const lineEls: HTMLElement[] = [];
             const seen = new Set<HTMLElement>();
             for (let ln = startLine; ln <= endLine; ln += 1) {
@@ -196,8 +193,9 @@ export const SourceEditor = forwardRef<EditorHandle, SourceEditorProps>(
               }
             }
             if (lineEls.length > 0) {
-              animateTypewriterReveal(lineEls, {
+              revealCleanupRef.current = animateTypewriterReveal(lineEls, {
                 speedLevel: opts.revealSpeedLevel,
+                clipContainer: currentView.scrollDOM,
               });
             }
           });
