@@ -101,6 +101,7 @@ export default function App() {
   const setFocusMode = useAppStore((s) => s.setFocusMode);
   const setExportModalOpen = useAppStore((s) => s.setExportModalOpen);
   const openSettingsModal = useAppStore((s) => s.openSettingsModal);
+  const setSettingsModalOpen = useAppStore((s) => s.setSettingsModalOpen);
   const setQuickSwitcherOpen = useAppStore((s) => s.setQuickSwitcherOpen);
   const setUpdaterEnv = useAppStore((s) => s.setUpdaterEnv);
   const setUpdateModalOpen = useAppStore((s) => s.setUpdateModalOpen);
@@ -940,10 +941,28 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
+      const isSettingsOpen = useAppStore.getState().settingsModalOpen;
+
       if (mod && e.key === ',') {
         e.preventDefault();
-        openSettingsModal();
-      } else if (mod && e.key === '/') {
+        if (isSettingsOpen) {
+          setSettingsModalOpen(false);
+        } else {
+          openSettingsModal();
+        }
+        return;
+      }
+
+      if (isSettingsOpen) {
+        if (e.key === 'Escape') {
+          if (e.defaultPrevented || document.querySelector('dialog[open]')) return;
+          e.preventDefault();
+          setSettingsModalOpen(false);
+        }
+        return;
+      }
+
+      if (mod && e.key === '/') {
         e.preventDefault();
         toggleMode();
       } else if (mod && e.shiftKey && e.key.toLowerCase() === 's') {
@@ -1001,6 +1020,7 @@ export default function App() {
     setExportModalOpen,
     setFocusMode,
     setQuickSwitcherOpen,
+    setSettingsModalOpen,
     toggleFocusMode,
     toggleLeftSidebar,
     toggleMode,
@@ -1241,7 +1261,7 @@ export default function App() {
         <div
           role={toast.kind === 'error' ? 'alert' : 'status'}
           aria-live={toast.kind === 'error' ? 'assertive' : 'polite'}
-          className={`fixed bottom-10 right-4 z-50 max-w-sm flex items-start gap-2 pl-3 pr-2 py-2 rounded-lg text-[12.5px] bg-[var(--bg-elevated)] shadow-[var(--shadow-popover)] border ${
+          className={`fixed bottom-10 right-4 z-[60] max-w-sm flex items-start gap-2 pl-3 pr-2 py-2 rounded-lg text-[12.5px] bg-[var(--bg-elevated)] shadow-[var(--shadow-popover)] border ${
             toast.kind === 'error'
               ? 'border-[var(--danger-border)] text-[var(--danger)]'
               : toast.kind === 'success'
