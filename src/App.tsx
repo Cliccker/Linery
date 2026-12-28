@@ -114,6 +114,7 @@ export default function App() {
   const activePlugins = getEnabledPlugins(enabledPlugins);
 
   const editorRef = useRef<EditorHandle | null>(null);
+  const editorHostRef = useRef<HTMLDivElement | null>(null);
   const [unsavedDraftFileName, setUnsavedDraftFileName] = useState<string | null>(null);
   const unsavedDraftResolverRef = useRef<((choice: UnsavedDraftChoice) => void) | null>(null);
   const lastCheckpointAtRef = useRef(0);
@@ -1155,7 +1156,24 @@ export default function App() {
           onJumpHeading={(text, line) => editorRef.current?.scrollToHeading(text, line)}
         />
 
-        <EditorContainer ref={editorRef} />
+        <div className="flex-1 min-w-0 flex flex-col overflow-hidden relative">
+          <div ref={editorHostRef} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            <EditorContainer ref={editorRef} />
+          </div>
+
+          <Suspense fallback={null}>
+            {activePlugins.map((plugin) => {
+              const EditorBottomPanel = plugin.EditorBottomPanel;
+              return EditorBottomPanel ? (
+                <EditorBottomPanel
+                  key={plugin.id}
+                  onInsertMarkdown={(md, opts) => editorRef.current?.insertMarkdown(md, opts)}
+                  getEditorDropRect={() => editorHostRef.current?.getBoundingClientRect() ?? null}
+                />
+              ) : null;
+            })}
+          </Suspense>
+        </div>
 
         <Suspense fallback={null}>
           {activePlugins.map((plugin) => {

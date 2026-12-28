@@ -13,6 +13,7 @@ import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { search, searchKeymap } from '@codemirror/search';
 import { tags } from '@lezer/highlight';
 import { CODEMIRROR_ZH_CN_PHRASES } from '../../lib/editorLocale';
+import { animateTypewriterReveal } from '../../lib/revealAnimation';
 import type { EditorHandle } from './types';
 
 interface SourceEditorProps {
@@ -47,6 +48,7 @@ export const SourceEditor = forwardRef<EditorHandle, SourceEditorProps>(
     const onChangeRef = useRef(onChange);
     const isComposingRef = useRef(false);
     const pendingMarkdownRef = useRef<string | null>(null);
+    const hasUserCursorRef = useRef(false);
     onChangeRef.current = onChange;
 
     useEffect(() => {
@@ -55,6 +57,11 @@ export const SourceEditor = forwardRef<EditorHandle, SourceEditorProps>(
 
       isComposingRef.current = false;
       pendingMarkdownRef.current = null;
+      hasUserCursorRef.current = false;
+
+      const onMarkUserCursor = () => {
+        hasUserCursorRef.current = true;
+      };
 
       const onCompStart = () => {
         isComposingRef.current = true;
@@ -70,6 +77,8 @@ export const SourceEditor = forwardRef<EditorHandle, SourceEditorProps>(
 
       parent.addEventListener('compositionstart', onCompStart, true);
       parent.addEventListener('compositionend', onCompEnd, true);
+      parent.addEventListener('pointerdown', onMarkUserCursor, true);
+      parent.addEventListener('keydown', onMarkUserCursor, true);
 
       const state = EditorState.create({
         doc: initialMarkdown,
@@ -103,6 +112,8 @@ export const SourceEditor = forwardRef<EditorHandle, SourceEditorProps>(
       return () => {
         parent.removeEventListener('compositionstart', onCompStart, true);
         parent.removeEventListener('compositionend', onCompEnd, true);
+        parent.removeEventListener('pointerdown', onMarkUserCursor, true);
+        parent.removeEventListener('keydown', onMarkUserCursor, true);
         isComposingRef.current = false;
         pendingMarkdownRef.current = null;
         view.destroy();
@@ -112,16 +123,89 @@ export const SourceEditor = forwardRef<EditorHandle, SourceEditorProps>(
     }, [docKey]);
 
     useImperativeHandle(ref, () => ({
-      insertMarkdown: (md: string) => {
+      insertMarkdown: (md: string, opts) => {
         const view = viewRef.current;
         if (!view) return;
-        const { from, to } = view.state.selection.main;
+        const cleaned = md.trim();
+        if (!cleaned) return;
+
+        const docLen = view.state.doc.length;
+        const useCursor = hasUserCursorRef.current || view.hasFocus;
+        let from: number;
+        let to: number;
+        let insertText = md;
+
+        if (!useCursor) {
+          // No active cursor in source mode: append cleanly to the end of the document
+          const existing = view.state.doc.toString();
+          if (existing.trim().length === 0) {
+            from = 0;
+            to = docLen;
+            insertText = `${cleaned}\n`;
+          } else {
+            from = docLen;
+            to = docLen;
+            const sep = existing.endsWith('\n\n')
+              ? ''
+              : existing.endsWith('\n')
+              ? '\n'
+              : '\n\n';
+            insertText = `${sep}${cleaned}\n`;
+          }
+        } else {
+          ({ from, to } = view.state.selection.main);
+        }
+
+        const newEnd = from + insertText.length;
+        const textStartOffset = insertText.indexOf(cleaned);
+        const contentStart = from + Math.max(0, textStartOffset);
+        const contentEnd = Math.min(newEnd, contentStart + cleaned.length);
+
         view.dispatch({
-          changes: { from, to, insert: md },
-          selection: { anchor: from + md.length },
-          scrollIntoView: true,
+          changes: { from, to, insert: insertText },
+          selection: { anchor: newEnd },
+          effects: opts?.scrollToInserted
+            ? EditorView.scrollIntoView(contentEnd, { y: 'center' })
+            : undefined,
+          scrollIntoView: !opts?.scrollToInserted,
         });
-        view.focus();
+        hasUserCursorRef.current = true;
+
+        if (opts?.animateReveal) {
+          window.requestAnimationFrame(() => {
+            const currentView = viewRef.current;
+            if (!currentView) return;
+            const docSize = currentView.state.doc.length;
+            const startLine = currentView.state.doc.lineAt(Math.min(contentStart, docSize)).number;
+            const endLine = currentView.state.doc.lineAt(Math.min(contentEnd, docSize)).number;
+            const lineEls: HTMLElement[] = [];
+            const seen = new Set<HTMLElement>();
+            for (let ln = startLine; ln <= endLine; ln += 1) {
+              const lineInfo = currentView.state.doc.line(ln);
+              try {
+                const dom = currentView.domAtPos(lineInfo.from).node;
+                const el = (
+                  dom instanceof HTMLElement ? dom : dom.parentElement
+                )?.closest<HTMLElement>('.cm-line');
+                if (el && !seen.has(el)) {
+                  seen.add(el);
+                  lineEls.push(el);
+                }
+              } catch {
+                // ignore lines outside viewport
+              }
+            }
+            if (lineEls.length > 0) {
+              animateTypewriterReveal(lineEls, {
+                speedLevel: opts.revealSpeedLevel,
+              });
+            }
+          });
+        }
+
+        if (opts?.focusEditor !== false) {
+          view.focus();
+        }
       },
       scrollToHeading: (_text: string, line?: number) => {
         const view = viewRef.current;

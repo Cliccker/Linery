@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import type { InsertMarkdownOptions } from '../components/Editor/types';
 
 export interface EditorContextMenuItem {
   id: string;
@@ -39,6 +40,11 @@ export interface LineryPlugin {
   /** Optional hook/getter for exposing right-sidebar toggle inside "视图 ▾" menu. */
   useRightSidebarControl?: () => PluginRightSidebarControl;
   RightSidebar?: ComponentType<{ onInsertMarkdown: (md: string) => void }>;
+  /** Renders an optional panel or floating overlay anchored to the center writing area. */
+  EditorBottomPanel?: ComponentType<{
+    onInsertMarkdown: (md: string, opts?: InsertMarkdownOptions) => void;
+    getEditorDropRect?: () => DOMRect | null;
+  }>;
   /** Renders compact inline controls in the bottom StatusBar when enabled. */
   StatusBarWidgets?: ComponentType;
   /** Renders low-distraction floating widgets on the canvas during Focus Mode when enabled. */

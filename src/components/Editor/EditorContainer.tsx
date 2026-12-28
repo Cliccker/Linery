@@ -34,7 +34,7 @@ export const EditorContainer = forwardRef<EditorHandle>(function EditorContainer
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
 
   useImperativeHandle(ref, () => ({
-    insertMarkdown: (md: string) => innerRef.current?.insertMarkdown(md),
+    insertMarkdown: (md: string, opts) => innerRef.current?.insertMarkdown(md, opts),
     scrollToHeading: (text: string, line?: number) =>
       innerRef.current?.scrollToHeading(text, line),
     focus: () => innerRef.current?.focus(),

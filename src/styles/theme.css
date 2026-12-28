@@ -188,6 +188,30 @@ body,
   outline-offset: 2px;
 }
 
+/* Dialogue composer delegates its visible focus ring to the outer rounded container */
+.ln-dialogue-textarea:focus,
+.ln-dialogue-textarea:focus-visible {
+  outline: none;
+}
+
+/* Character-by-character typewriter reveal without background highlight or DOM mutation */
+::highlight(ln-typing-hidden) {
+  color: transparent;
+}
+
+.ln-typing-caret {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1.5px;
+  border-radius: 999px;
+  background-color: var(--accent);
+  pointer-events: none;
+  z-index: 35;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
 /* Standard thin scrollbars with WebKit fallback */
 .ln-scroll {
   scrollbar-width: thin;
@@ -1522,6 +1546,32 @@ progress.ln-progress::-moz-progress-bar {
   @media (hover: none) {
     .ln-hover-actions {
       opacity: 1;
+    }
+  }
+
+  /* ─── Dialogue Plugin: Floating Composer ─── */
+  .ln-dialogue-textarea {
+    width: 100%;
+    height: 100%;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .ln-dialogue-float-in {
+      animation: ln-dialogue-float-enter var(--dur-base) var(--ease-ink) both;
+    }
+  }
+
+  @keyframes ln-dialogue-float-enter {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
     }
   }
 }

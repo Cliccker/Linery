@@ -1,8 +1,15 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react';
 import { Crepe, CrepeFeature } from '@milkdown/crepe';
-import { insert } from '@milkdown/kit/utils';
+import { editorViewCtx, parserCtx } from '@milkdown/kit/core';
+import { Slice } from '@milkdown/kit/prose/model';
+import { TextSelection } from '@milkdown/kit/prose/state';
+import { replaceAll } from '@milkdown/kit/utils';
 import { convertFileSrc } from '@tauri-apps/api/core';
 import { CREPE_ZH_CN_FEATURE_CONFIGS } from '../../lib/editorLocale';
+import {
+  animateTypewriterReveal,
+  prefersReducedMotion,
+} from '../../lib/revealAnimation';
 import { api } from '../../lib/tauri';
 import {
   decodeMissingImageSentinel,
@@ -195,6 +202,7 @@ export const WysiwygEditor = forwardRef<EditorHandle, WysiwygEditorProps>(
     const filePathRef = useRef(currentFilePath);
     const isComposingRef = useRef(false);
     const pendingMarkdownRef = useRef<string | null>(null);
+    const hasUserCursorRef = useRef(false);
 
     const resolvedCacheRef = useRef<Map<string, ResolvedLocalAsset>>(new Map());
     const missingTokenMapRef = useRef<Map<string, MissingImageMeta>>(new Map());
@@ -218,6 +226,7 @@ export const WysiwygEditor = forwardRef<EditorHandle, WysiwygEditorProps>(
       missingTokenMapRef.current = new Map();
       assetUrlToRawSrcRef.current = new Map();
       imageMetaMapRef.current = new WeakMap();
+      hasUserCursorRef.current = false;
 
       const registerMissingToken = (rawSrc: string, reason: ImageFallbackReason): string => {
         const tokenId = `m${++tokenSeqRef.current}`;
@@ -372,10 +381,16 @@ export const WysiwygEditor = forwardRef<EditorHandle, WysiwygEditorProps>(
         }
       };
 
+      const onMarkUserCursor = () => {
+        hasUserCursorRef.current = true;
+      };
+
       root.addEventListener('compositionstart', onCompStart, true);
       root.addEventListener('compositionend', onCompEnd, true);
       root.addEventListener('load', onCaptureImageLoad, true);
       root.addEventListener('error', onCaptureImageError, true);
+      root.addEventListener('pointerdown', onMarkUserCursor, true);
+      root.addEventListener('keydown', onMarkUserCursor, true);
 
       const proxyDomURL = (url: string): string | Promise<string> => {
         if (!url) return url;
@@ -486,6 +501,8 @@ export const WysiwygEditor = forwardRef<EditorHandle, WysiwygEditorProps>(
         root.removeEventListener('compositionend', onCompEnd, true);
         root.removeEventListener('load', onCaptureImageLoad, true);
         root.removeEventListener('error', onCaptureImageError, true);
+        root.removeEventListener('pointerdown', onMarkUserCursor, true);
+        root.removeEventListener('keydown', onMarkUserCursor, true);
         if (instance) {
           instance.destroy();
         } else if (crepe) {
@@ -516,16 +533,173 @@ export const WysiwygEditor = forwardRef<EditorHandle, WysiwygEditorProps>(
     }, [currentFilePath]);
 
     useImperativeHandle(ref, () => ({
-      insertMarkdown: (md: string) => {
+      insertMarkdown: (md: string, opts) => {
         const crepe = crepeRef.current;
         if (!crepe) return;
+        const trimmed = md.trim();
+        if (!trimmed) return;
+
         try {
-          crepe.editor.action(insert(md));
+          crepe.editor.action((ctx) => {
+            const view = ctx.get(editorViewCtx);
+            const parser = ctx.get(parserCtx);
+            const parsed = parser(trimmed);
+            if (!parsed || parsed.content.size === 0) return;
+
+            const { state } = view;
+            const { doc, selection } = state;
+            const useCursor = hasUserCursorRef.current || view.hasFocus();
+
+            let tr = state.tr;
+            let revealStartPos = 0;
+            let revealEndPos = 0;
+
+            if (!useCursor) {
+              // No active cursor in the article: append cleanly to the end of the document
+              const lastChild = doc.lastChild;
+              const isTrailingEmptyPara =
+                lastChild !== null &&
+                lastChild.type.name === 'paragraph' &&
+                lastChild.content.size === 0;
+              if (isTrailingEmptyPara) {
+                revealStartPos = doc.content.size - lastChild.nodeSize;
+                tr = tr.replaceWith(revealStartPos, doc.content.size, parsed.content);
+              } else {
+                revealStartPos = doc.content.size;
+                tr = tr.insert(revealStartPos, parsed.content);
+              }
+              revealEndPos = tr.doc.content.size;
+              const endSelection = TextSelection.near(
+                tr.doc.resolve(tr.doc.content.size),
+                -1
+              );
+              tr = tr.setSelection(endSelection);
+              if (!opts?.scrollToInserted) {
+                tr = tr.scrollIntoView();
+              }
+            } else {
+              // Insert cleanly at/after the current cursor position
+              const { $from, empty } = selection;
+              const isEmptyTextblock =
+                empty &&
+                $from.parent.type.name === 'paragraph' &&
+                $from.parent.content.size === 0 &&
+                $from.depth > 0;
+              if (isEmptyTextblock) {
+                revealStartPos = $from.before();
+                tr = tr.replaceWith(revealStartPos, $from.after(), parsed.content);
+                revealEndPos = Math.min(
+                  tr.doc.content.size,
+                  revealStartPos + parsed.content.size
+                );
+                tr = tr.setSelection(
+                  TextSelection.near(tr.doc.resolve(revealEndPos), -1)
+                );
+                if (!opts?.scrollToInserted) {
+                  tr = tr.scrollIntoView();
+                }
+              } else if (
+                empty &&
+                $from.depth === 1 &&
+                $from.parent.isTextblock &&
+                $from.parentOffset === $from.parent.content.size
+              ) {
+                revealStartPos = $from.after(1);
+                tr = tr.insert(revealStartPos, parsed.content);
+                revealEndPos = Math.min(
+                  tr.doc.content.size,
+                  revealStartPos + parsed.content.size
+                );
+                tr = tr.setSelection(
+                  TextSelection.near(tr.doc.resolve(revealEndPos), -1)
+                );
+                if (!opts?.scrollToInserted) {
+                  tr = tr.scrollIntoView();
+                }
+              } else {
+                revealStartPos = selection.from;
+                tr = tr.replaceSelection(new Slice(parsed.content, 0, 0));
+                revealEndPos = tr.selection.to;
+                if (!opts?.scrollToInserted) {
+                  tr = tr.scrollIntoView();
+                }
+              }
+            }
+
+            view.dispatch(tr);
+            hasUserCursorRef.current = true;
+
+            if (opts?.scrollToInserted || opts?.animateReveal) {
+              const targetElements: HTMLElement[] = [];
+              const seen = new Set<HTMLElement>();
+              const collectBlockAt = (pos: number) => {
+                const clamped = Math.max(0, Math.min(pos, view.state.doc.content.size));
+                const direct = view.nodeDOM(clamped);
+                let el: HTMLElement | null =
+                  direct instanceof HTMLElement ? direct : null;
+                if (!el) {
+                  try {
+                    const domPos = view.domAtPos(Math.min(clamped + 1, view.state.doc.content.size));
+                    const node = domPos.node;
+                    el =
+                      node instanceof HTMLElement
+                        ? node
+                        : node.parentElement;
+                  } catch {
+                    el = null;
+                  }
+                }
+                while (el && el.parentElement && el.parentElement !== view.dom) {
+                  el = el.parentElement;
+                }
+                if (el && el !== view.dom && !seen.has(el)) {
+                  seen.add(el);
+                  targetElements.push(el);
+                }
+              };
+
+              const clampedStart = Math.max(0, Math.min(revealStartPos, view.state.doc.content.size));
+              const clampedEnd = Math.max(clampedStart, Math.min(revealEndPos, view.state.doc.content.size));
+              view.state.doc.nodesBetween(clampedStart, clampedEnd, (_node, pos, parent) => {
+                if (parent === view.state.doc) {
+                  collectBlockAt(pos);
+                  return false;
+                }
+                return true;
+              });
+              if (targetElements.length === 0) {
+                collectBlockAt(Math.max(0, view.state.selection.from - 1));
+              }
+
+              const lastInserted = targetElements[targetElements.length - 1];
+              if (opts?.scrollToInserted && lastInserted) {
+                lastInserted.scrollIntoView({
+                  behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+                  block: 'center',
+                });
+              }
+              if (opts?.animateReveal && targetElements.length > 0) {
+                animateTypewriterReveal(targetElements, {
+                  speedLevel: opts.revealSpeedLevel,
+                });
+              }
+            }
+
+            if (opts?.focusEditor === true) {
+              view.focus();
+            }
+          });
           const updated = crepe.getMarkdown();
           onChangeRef.current(updated);
         } catch {
-          // Fallback: append if selection is unavailable
-          const next = `${crepe.getMarkdown().trimEnd()}\n\n${md}\n`;
+          // Safe fallback: append to end and refresh live Milkdown view
+          const current = crepe.getMarkdown().trimEnd();
+          const next = current ? `${current}\n\n${trimmed}\n` : `${trimmed}\n`;
+          try {
+            crepe.editor.action(replaceAll(next));
+          } catch {
+            // ignore if editor is already torn down
+          }
           onChangeRef.current(next);
         }
       },
