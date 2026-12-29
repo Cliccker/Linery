@@ -32,6 +32,7 @@ import type { InsertMarkdownOptions } from './components/Editor/types';
 import { StatusBar } from './components/StatusBar';
 import { Button, IconButton } from './components/ui';
 import { BUILTIN_PLUGINS, getEnabledPlugins } from './plugins/registry';
+import type { DocumentSaveSource } from './plugins/types';
 import { AlertCircle, CheckCircle2, Info, X } from 'lucide-react';
 
 const ExportDialog = lazy(() =>
@@ -75,6 +76,7 @@ export default function App() {
   const preferences = useAppStore((s) => s.preferences);
   const typographyDraft = useAppStore((s) => s.typographyDraft);
   const enabledPlugins = useAppStore((s) => s.enabledPlugins);
+  const centerOverlayOwner = useAppStore((s) => s.centerOverlayOwner);
   const externalConflict = useAppStore((s) => s.externalConflict);
   const sessionHydrated = useAppStore((s) => s.sessionHydrated);
   const recoveryNotice = useAppStore((s) => s.recoveryNotice);
@@ -114,6 +116,26 @@ export default function App() {
   const clearToast = useAppStore((s) => s.clearToast);
 
   const activePlugins = getEnabledPlugins(enabledPlugins);
+  const isCenterOverlayActive = Boolean(
+    centerOverlayOwner &&
+      activePlugins.some(
+        (p) => p.id === centerOverlayOwner && Boolean(p.EditorCenterOverlay)
+      )
+  );
+
+  const notifyPluginsDocumentLoaded = useCallback(() => {
+    const s = useAppStore.getState();
+    const enabled = getEnabledPlugins(s.enabledPlugins);
+    for (const plugin of enabled) {
+      plugin.onDocumentLoaded?.({
+        path: s.currentFilePath,
+        name: s.currentFileName,
+        content: s.markdown,
+        modifiedMs: s.lastKnownModifiedMs,
+        isDirty: s.isDirty,
+      });
+    }
+  }, []);
 
   const editorRef = useRef<EditorHandle | null>(null);
   const editorHostRef = useRef<HTMLDivElement | null>(null);
@@ -229,7 +251,7 @@ export default function App() {
   );
 
   const handleSave = useCallback(
-    async (opts?: { force?: boolean; saveAs?: boolean }): Promise<boolean> => {
+    async (opts?: { force?: boolean; saveAs?: boolean; source?: DocumentSaveSource }): Promise<boolean> => {
       const initialState = useAppStore.getState();
       const initialRevision = initialState.docRevision;
       let targetPath = opts?.saveAs ? null : initialState.currentFilePath;
@@ -269,6 +291,21 @@ export default function App() {
           await persistLastOpenedFile(res.path);
           if (!latestState.isDirty) {
             await clearRecoverySnapshotNow();
+          }
+          const effectiveSource: DocumentSaveSource = opts?.saveAs
+            ? 'save-as'
+            : opts?.force
+            ? 'force'
+            : opts?.source ?? 'manual';
+          const enabled = getEnabledPlugins(latestState.enabledPlugins);
+          for (const plugin of enabled) {
+            plugin.onDocumentSaved?.({
+              path: res.path,
+              name: targetName,
+              content: savedContent,
+              modifiedMs: res.modifiedMs,
+              source: effectiveSource,
+            });
           }
         }
         if (
@@ -320,7 +357,7 @@ export default function App() {
     () =>
       ensureCanLeaveCurrentDocument({
         getState: () => useAppStore.getState(),
-        saveCurrentDocument: () => handleSave(),
+        saveCurrentDocument: () => handleSave({ source: 'leave' }),
         promptUnsavedDraft,
         onConflictBlocked: () => {
           showToast('当前文档存在外部变更冲突，请先在顶部提示条中选择处理方式', 'error');
@@ -372,6 +409,7 @@ export default function App() {
       }
       if (!afterRead.isDirty) {
         loadDocument(diskDoc.path, diskDoc.name, diskDoc.content, diskDoc.modifiedMs);
+        notifyPluginsDocumentLoaded();
         showToast('文档已被外部修改，已自动重新加载', 'info');
       } else {
         setExternalConflict({
@@ -407,6 +445,7 @@ export default function App() {
       try {
         const doc = await api.readDocument(path);
         loadDocument(doc.path, doc.name, doc.content, doc.modifiedMs);
+        notifyPluginsDocumentLoaded();
         persistLastOpenedFile(doc.path);
         clearRecoverySnapshotNow();
       } catch (err) {
@@ -417,6 +456,7 @@ export default function App() {
       canLeaveCurrentDocument,
       clearRecoverySnapshotNow,
       loadDocument,
+      notifyPluginsDocumentLoaded,
       persistLastOpenedFile,
       showToast,
     ]
@@ -437,10 +477,11 @@ export default function App() {
       return;
     }
     loadDocument(null, DEFAULT_DRAFT_NAME, '# \n\n');
+    notifyPluginsDocumentLoaded();
     persistLastOpenedFile(null);
     clearRecoverySnapshotNow();
     setTimeout(() => editorRef.current?.focus(), 60);
-  }, [canLeaveCurrentDocument, clearRecoverySnapshotNow, loadDocument, persistLastOpenedFile]);
+  }, [canLeaveCurrentDocument, clearRecoverySnapshotNow, loadDocument, notifyPluginsDocumentLoaded, persistLastOpenedFile]);
 
   const handleCreateDocumentWithContent = useCallback(
     async (title: string, content: string) => {
@@ -451,13 +492,36 @@ export default function App() {
       const fileName = cleanName.endsWith('.md') ? cleanName : `${cleanName}.md`;
       const hasContent = content.trim().length > 0;
       loadDocument(null, fileName, content, null, { markDirty: hasContent });
+      notifyPluginsDocumentLoaded();
       persistLastOpenedFile(null);
       if (!hasContent) {
         clearRecoverySnapshotNow();
       }
       setTimeout(() => editorRef.current?.focus(), 60);
     },
-    [canLeaveCurrentDocument, clearRecoverySnapshotNow, loadDocument, persistLastOpenedFile]
+    [canLeaveCurrentDocument, clearRecoverySnapshotNow, loadDocument, notifyPluginsDocumentLoaded, persistLastOpenedFile]
+  );
+
+  const handleRestoreDocumentContent = useCallback(
+    async (nextContent: string): Promise<boolean> => {
+      const s = useAppStore.getState();
+      if (s.externalConflict) {
+        showToast('当前文档存在外部变更冲突，请先在顶部提示条中选择处理方式', 'error');
+        return false;
+      }
+      if (s.recoveryNotice?.kind === 'file') {
+        showToast('当前文档包含未确认的恢复内容，请先在顶部提示条中选择处理方式', 'error');
+        return false;
+      }
+      loadDocument(s.currentFilePath, s.currentFileName, nextContent, s.lastKnownModifiedMs, {
+        markDirty: true,
+      });
+      if (s.currentFilePath) {
+        return await handleSave({ source: 'manual' });
+      }
+      return true;
+    },
+    [handleSave, loadDocument, showToast]
   );
 
   const handleCreateFile = useCallback(
@@ -468,6 +532,7 @@ export default function App() {
       try {
         const doc = await api.createFile(parentDir, name);
         loadDocument(doc.path, doc.name, doc.content, doc.modifiedMs);
+        notifyPluginsDocumentLoaded();
         persistLastOpenedFile(doc.path);
         clearRecoverySnapshotNow();
         if (workspace) await refreshWorkspace(workspace.rootPath);
@@ -479,6 +544,7 @@ export default function App() {
       canLeaveCurrentDocument,
       clearRecoverySnapshotNow,
       loadDocument,
+      notifyPluginsDocumentLoaded,
       persistLastOpenedFile,
       refreshWorkspace,
       showToast,
@@ -509,6 +575,10 @@ export default function App() {
           rebaseDocumentPath(rebased.path, rebased.name);
           persistLastOpenedFile(rebased.path);
         }
+        const enabled = getEnabledPlugins(latestState.enabledPlugins);
+        for (const plugin of enabled) {
+          plugin.onEntryRenamed?.(oldPath, newPath);
+        }
         if (workspace) await refreshWorkspace(workspace.rootPath);
       } catch (err) {
         showToast(extractErrorMessage(err), 'error');
@@ -534,6 +604,7 @@ export default function App() {
         await api.deleteEntry(path);
         if (latestPath && isSameOrChildPath(latestPath, path)) {
           loadDocument(null, DEFAULT_DRAFT_NAME, '');
+          notifyPluginsDocumentLoaded();
           persistLastOpenedFile(null);
           clearRecoverySnapshotNow();
         }
@@ -718,6 +789,7 @@ export default function App() {
         }
         if (disposed) return;
         hydratePlugins(pluginMap);
+        notifyPluginsDocumentLoaded();
 
         // Silent startup auto-update check (delayed so initial writing canvas stays snappy)
         if (autoCheckUpdate) {
@@ -780,7 +852,7 @@ export default function App() {
       return;
     }
     const timer = window.setTimeout(() => {
-      handleSave();
+      handleSave({ source: 'auto' });
     }, preferences.autoSaveDelayMs);
     return () => window.clearTimeout(timer);
   }, [
@@ -1006,6 +1078,12 @@ export default function App() {
         toggleFocusMode();
       } else if (e.key === 'Escape') {
         if (e.defaultPrevented || document.querySelector('dialog[open]')) return;
+        const enabled = getEnabledPlugins(useAppStore.getState().enabledPlugins);
+        for (const plugin of enabled) {
+          if (plugin.handleKeyDown?.(e)) {
+            return;
+          }
+        }
         if (useAppStore.getState().typographyAdjusting) {
           cancelTypographyAdjust();
         } else if (useAppStore.getState().focusMode) {
@@ -1096,6 +1174,7 @@ export default function App() {
                   try {
                     const doc = await api.readDocument(targetPath);
                     loadDocument(doc.path, doc.name, doc.content, doc.modifiedMs);
+                    notifyPluginsDocumentLoaded();
                     clearRecoverySnapshotNow();
                     showToast('已加载磁盘版本', 'info');
                   } catch (err) {
@@ -1154,6 +1233,7 @@ export default function App() {
                   try {
                     const doc = await api.readDocument(currentFilePath);
                     loadDocument(doc.path, doc.name, doc.content, doc.modifiedMs);
+                    notifyPluginsDocumentLoaded();
                     showToast('已加载外部版本', 'info');
                   } catch (err) {
                     showToast(extractErrorMessage(err), 'error');
@@ -1191,12 +1271,31 @@ export default function App() {
           onRenameEntry={handleRenameEntry}
           onDeleteEntry={handleDeleteEntry}
           onJumpHeading={(text, line) => editorRef.current?.scrollToHeading(text, line)}
+          onSaveDocument={() => handleSave({ source: 'manual' })}
         />
 
         <div className="flex-1 min-w-0 flex flex-col overflow-hidden relative">
-          <div ref={editorHostRef} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+          <div
+            ref={editorHostRef}
+            inert={isCenterOverlayActive || undefined}
+            aria-hidden={isCenterOverlayActive || undefined}
+            className="flex-1 min-h-0 flex flex-col overflow-hidden"
+          >
             <EditorContainer ref={editorRef} />
           </div>
+
+          <Suspense fallback={null}>
+            {activePlugins.map((plugin) => {
+              const EditorCenterOverlay = plugin.EditorCenterOverlay;
+              return EditorCenterOverlay ? (
+                <EditorCenterOverlay
+                  key={plugin.id}
+                  onRestoreContent={handleRestoreDocumentContent}
+                  onCreateDocumentWithContent={handleCreateDocumentWithContent}
+                />
+              ) : null;
+            })}
+          </Suspense>
 
           <Suspense fallback={null}>
             {activePlugins.map((plugin) => {

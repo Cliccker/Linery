@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import {
   ChevronDown,
   ChevronRight,
@@ -12,8 +12,9 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useAppStore } from '../../stores/useAppStore';
+import { getEnabledPlugins } from '../../plugins/registry';
 import { extractOutline } from '../../lib/markdown';
-import { Button, IconButton, SegmentedControl } from '../ui';
+import { Button, IconButton, SegmentedControl, type SegmentedOption } from '../ui';
 import type { FileTreeNode } from '../../types';
 
 interface LeftSidebarProps {
@@ -25,12 +26,13 @@ interface LeftSidebarProps {
   onRenameEntry: (oldPath: string, newName: string) => Promise<void>;
   onDeleteEntry: (path: string, name: string) => Promise<void>;
   onJumpHeading: (text: string, line: number) => void;
+  onSaveDocument: () => Promise<boolean>;
 }
 
-const SIDEBAR_TABS = [
-  { id: 'files' as const, label: '文档' },
+const DEFAULT_SIDEBAR_TABS: SegmentedOption<string>[] = [
+  { id: 'files', label: '文档' },
   {
-    id: 'outline' as const,
+    id: 'outline',
     label: (
       <>
         <ListTree className="w-3.5 h-3.5" aria-hidden="true" />
@@ -49,12 +51,14 @@ export function LeftSidebar({
   onRenameEntry,
   onDeleteEntry,
   onJumpHeading,
+  onSaveDocument,
 }: LeftSidebarProps) {
   const workspace = useAppStore((s) => s.workspace);
   const currentFilePath = useAppStore((s) => s.currentFilePath);
   const markdown = useAppStore((s) => s.markdown);
   const leftSidebarOpen = useAppStore((s) => s.leftSidebarOpen);
   const leftSidebarTab = useAppStore((s) => s.leftSidebarTab);
+  const enabledPlugins = useAppStore((s) => s.enabledPlugins);
   const focusMode = useAppStore((s) => s.focusMode);
   const setLeftSidebarTab = useAppStore((s) => s.setLeftSidebarTab);
 
@@ -66,6 +70,33 @@ export function LeftSidebar({
   const [renamingValue, setRenamingValue] = useState('');
 
   const outline = useMemo(() => extractOutline(markdown), [markdown]);
+  const pluginTabs = useMemo(
+    () =>
+      getEnabledPlugins(enabledPlugins).flatMap((p) =>
+        p.leftSidebarTab ? [p.leftSidebarTab] : []
+      ),
+    [enabledPlugins]
+  );
+
+  const activePluginTab = pluginTabs.find((t) => t.id === leftSidebarTab) ?? null;
+  const activeTab =
+    leftSidebarTab === 'files' || leftSidebarTab === 'outline' || activePluginTab
+      ? leftSidebarTab
+      : 'files';
+
+  const sidebarTabs = useMemo<SegmentedOption<string>[]>(() => {
+    if (pluginTabs.length === 0) return DEFAULT_SIDEBAR_TABS;
+    return [
+      { id: 'files', label: '文档' },
+      { id: 'outline', label: '大纲' },
+      ...pluginTabs.map((t) => ({
+        id: t.id,
+        label: t.label,
+        title: t.title,
+        ariaLabel: t.title ?? t.label,
+      })),
+    ];
+  }, [pluginTabs]);
 
   if (!leftSidebarOpen || focusMode) return null;
 
@@ -245,17 +276,21 @@ export function LeftSidebar({
   return (
     <aside className="w-[244px] shrink-0 h-full flex flex-col border-r border-[var(--border-hairline)] bg-[var(--bg-sidebar)] select-none">
       {/* Tabs (凹轨 + 凸起滑块) */}
-      <div className="flex items-center justify-between px-2.5 py-2 border-b border-[var(--border-hairline)]">
+      <div className="flex items-center justify-between gap-1.5 px-2.5 py-2 border-b border-[var(--border-hairline)]">
         <SegmentedControl
-          value={leftSidebarTab}
+          value={activeTab}
           onChange={setLeftSidebarTab}
-          options={SIDEBAR_TABS}
+          options={sidebarTabs}
           ariaLabel="左侧栏视图"
-          itemClassName="px-2 py-1 text-[12px]"
+          itemClassName={
+            pluginTabs.length > 0
+              ? 'px-2 py-1 text-[12px] whitespace-nowrap'
+              : 'px-2 py-1 text-[12px]'
+          }
         />
 
-        {leftSidebarTab === 'files' && workspace && (
-          <div className="flex items-center gap-0.5">
+        {activeTab === 'files' && workspace && (
+          <div className="flex items-center gap-0.5 shrink-0">
             <IconButton
               tactile
               title="新建文档"
@@ -284,10 +319,18 @@ export function LeftSidebar({
             </IconButton>
           </div>
         )}
+
+        {activePluginTab?.HeaderActions && (
+          <div className="flex items-center gap-0.5 shrink-0">
+            <Suspense fallback={null}>
+              <activePluginTab.HeaderActions onSaveDocument={onSaveDocument} />
+            </Suspense>
+          </div>
+        )}
       </div>
 
       {/* Body */}
-      {leftSidebarTab === 'files' ? (
+      {activeTab === 'files' ? (
         <div className="ln-scroll flex-1 overflow-y-auto px-1.5 py-2">
           {workspace ? (
             <>
@@ -350,7 +393,7 @@ export function LeftSidebar({
             </div>
           )}
         </div>
-      ) : (
+      ) : activeTab === 'outline' ? (
         <div className="ln-scroll flex-1 overflow-y-auto px-2 py-2">
           {outline.length > 0 ? (
             <nav aria-label="文档大纲" className="flex flex-col gap-0.5">
@@ -372,7 +415,11 @@ export function LeftSidebar({
             </p>
           )}
         </div>
-      )}
+      ) : activePluginTab ? (
+        <Suspense fallback={null}>
+          <activePluginTab.Panel onSaveDocument={onSaveDocument} />
+        </Suspense>
+      ) : null}
     </aside>
   );
 }

@@ -249,6 +249,9 @@ export function SettingsModal({ onCheckUpdates }: SettingsModalProps) {
       plugin.onDisable?.();
     }
     setPluginEnabled(plugin.id, next);
+    if (next) {
+      plugin.onEnable?.();
+    }
     api.setSetting(`plugin.${plugin.id}.enabled`, String(next)).catch(() => {});
     showToast(`${next ? '已启用' : '已停用'}插件：${plugin.name}`, 'info');
   };

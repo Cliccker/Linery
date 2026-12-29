@@ -1549,6 +1549,25 @@ progress.ln-progress::-moz-progress-bar {
     }
   }
 
+  /* ─── History Plugin: Paper & Ink Inline Diff Highlights ─── */
+  .ln-diff-ins {
+    background: var(--sage-soft);
+    color: var(--ink-primary);
+    text-decoration: none;
+    border-bottom: 1.5px solid var(--sage-border);
+    border-radius: 2px;
+    padding: 0 1px;
+  }
+
+  .ln-diff-del {
+    background: var(--danger-soft);
+    color: var(--danger);
+    text-decoration: line-through;
+    text-decoration-color: var(--danger-border);
+    border-radius: 2px;
+    padding: 0 1px;
+  }
+
   /* ─── Dialogue Plugin: Floating Composer ─── */
   .ln-dialogue-box {
     transition:
@@ -1629,6 +1648,8 @@ progress.ln-progress::-moz-progress-bar {
   .ln-image-fallback,
   .ln-image-fallback-retry,
   .ln-inline-image-fallback,
+  .ln-diff-ins,
+  .ln-diff-del,
   dialog.ln-dialog {
     border: 1px solid CanvasText;
     box-shadow: none;

@@ -307,3 +307,50 @@ export interface UpdateProgressEvent {
   percent: number | null;
   message: string;
 }
+
+export type VersionSource = 'auto' | 'manual' | 'restore_backup';
+
+export interface DocumentVersionMeta {
+  id: string;
+  filePath: string;
+  fileName: string;
+  contentHash: string;
+  wordCount: number;
+  wordDelta: number;
+  byteLen: number;
+  source: VersionSource;
+  label: string | null;
+  createdAtMs: number;
+}
+
+export interface DocumentVersionDetail extends DocumentVersionMeta {
+  content: string;
+  prevVersionId: string | null;
+  prevContent: string | null;
+}
+
+export interface RecordVersionRequest {
+  filePath: string;
+  fileName: string;
+  content: string;
+  wordCount: number;
+  source: VersionSource;
+  label?: string | null;
+  maxAutoVersions?: number | null;
+}
+
+export interface RecordVersionOutcome {
+  status: 'inserted' | 'upgraded' | 'skipped';
+  version: DocumentVersionMeta | null;
+}
+
+export interface HistoryLocalDataInfo {
+  documentCount: number;
+  versionCount: number;
+  totalBytes: number;
+}
+
+export interface HistoryClearDataResult {
+  removedVersions: number;
+  reclaimedBytes: number;
+}

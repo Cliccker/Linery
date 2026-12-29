@@ -1,6 +1,7 @@
 mod asr;
 mod error;
 mod flomo;
+mod history;
 mod pandoc;
 mod recovery;
 mod updater;
@@ -31,6 +32,10 @@ use crate::flomo::mcp_client::{
 use crate::flomo::sync::{
     create_flomo_memo, reconcile_deleted_memos, sync_flomo_incremental, test_mcp_connection,
     update_flomo_memo, FlomoReconcileSummary, FlomoSyncSummary, FlomoUpdateResult,
+};
+use crate::history::{
+    DocumentVersionDetail, DocumentVersionMeta, HistoryClearDataResult, HistoryDb,
+    HistoryLocalDataInfo, RecordVersionOutcome, RecordVersionRequest, HISTORY_DB_FILENAME,
 };
 use crate::pandoc::{detect_pandoc_env, export_with_pandoc, PandocEnvInfo, PandocExportRequest, PandocExportResult};
 use crate::recovery::{
@@ -86,6 +91,8 @@ struct AppState {
     db_recovered: bool,
     assets_dir: PathBuf,
     asr_dir: PathBuf,
+    history_dir: PathBuf,
+    history_db: Mutex<Option<HistoryDb>>,
     asr_download_cancel: Arc<AtomicBool>,
     asr_transcribe_cancel: Arc<AtomicBool>,
     updater: Arc<UpdaterState>,
@@ -259,9 +266,45 @@ fn cmd_create_folder(parent_dir: String, name: String) -> AppResult<String> {
     create_folder(&parent_dir, &name)
 }
 
+fn history_db_path(history_dir: &std::path::Path) -> PathBuf {
+    history_dir.join(HISTORY_DB_FILENAME)
+}
+
+fn ensure_history_db_open<'a>(
+    guard: &'a mut Option<HistoryDb>,
+    history_dir: &std::path::Path,
+    create_if_missing: bool,
+) -> AppResult<Option<&'a mut HistoryDb>> {
+    let db_path = history_db_path(history_dir);
+    if guard.is_none() {
+        if !create_if_missing && !db_path.is_file() {
+            return Ok(None);
+        }
+        let opened = HistoryDb::open_with_recovery(&db_path)?;
+        *guard = Some(opened);
+    }
+    Ok(guard.as_mut())
+}
+
+fn history_lock_error() -> AppError {
+    AppError::Internal("版本历史数据库访问异常，请重试".to_string())
+}
+
 #[tauri::command]
-fn cmd_rename_entry(old_path: String, new_name: String) -> AppResult<String> {
-    rename_entry(&old_path, &new_name)
+fn cmd_rename_entry(
+    state: State<'_, AppState>,
+    old_path: String,
+    new_name: String,
+) -> AppResult<String> {
+    let new_path = rename_entry(&old_path, &new_name)?;
+    if history_db_path(&state.history_dir).is_file() {
+        if let Ok(mut guard) = state.history_db.lock() {
+            if let Ok(Some(db)) = ensure_history_db_open(&mut guard, &state.history_dir, false) {
+                let _ = db.rebase_paths(&old_path, &new_path);
+            }
+        }
+    }
+    Ok(new_path)
 }
 
 #[tauri::command]
@@ -899,6 +942,115 @@ fn cmd_updater_cancel(state: State<'_, AppState>) {
     state.updater.cancel();
 }
 
+#[tauri::command]
+fn cmd_history_record_version(
+    state: State<'_, AppState>,
+    req: RecordVersionRequest,
+) -> AppResult<RecordVersionOutcome> {
+    let mut guard = state.history_db.lock().map_err(|_| history_lock_error())?;
+    let db = ensure_history_db_open(&mut guard, &state.history_dir, true)?
+        .ok_or_else(history_lock_error)?;
+    db.record_version(&req)
+}
+
+#[tauri::command]
+fn cmd_history_list_versions(
+    state: State<'_, AppState>,
+    file_path: String,
+    limit: Option<usize>,
+) -> AppResult<Vec<DocumentVersionMeta>> {
+    let mut guard = state.history_db.lock().map_err(|_| history_lock_error())?;
+    let Some(db) = ensure_history_db_open(&mut guard, &state.history_dir, false)? else {
+        return Ok(Vec::new());
+    };
+    db.list_versions(&file_path, limit.unwrap_or(100))
+}
+
+#[tauri::command]
+fn cmd_history_get_version(
+    state: State<'_, AppState>,
+    id: String,
+) -> AppResult<DocumentVersionDetail> {
+    let mut guard = state.history_db.lock().map_err(|_| history_lock_error())?;
+    let db = ensure_history_db_open(&mut guard, &state.history_dir, false)?
+        .ok_or_else(|| AppError::InvalidInput("所选历史版本不存在或已被删除".to_string()))?;
+    db.get_version_detail(&id)
+}
+
+#[tauri::command]
+fn cmd_history_update_label(
+    state: State<'_, AppState>,
+    id: String,
+    label: Option<String>,
+) -> AppResult<DocumentVersionMeta> {
+    let mut guard = state.history_db.lock().map_err(|_| history_lock_error())?;
+    let db = ensure_history_db_open(&mut guard, &state.history_dir, false)?
+        .ok_or_else(|| AppError::InvalidInput("所选历史版本不存在或已被删除".to_string()))?;
+    db.update_version_label(&id, label.as_deref())
+}
+
+#[tauri::command]
+fn cmd_history_delete_version(state: State<'_, AppState>, id: String) -> AppResult<bool> {
+    let mut guard = state.history_db.lock().map_err(|_| history_lock_error())?;
+    let Some(db) = ensure_history_db_open(&mut guard, &state.history_dir, false)? else {
+        return Ok(false);
+    };
+    db.delete_version(&id)
+}
+
+#[tauri::command]
+async fn cmd_history_get_local_data_info(
+    state: State<'_, AppState>,
+) -> AppResult<HistoryLocalDataInfo> {
+    if !history_db_path(&state.history_dir).is_file() {
+        return Ok(HistoryLocalDataInfo {
+            document_count: 0,
+            version_count: 0,
+            total_bytes: 0,
+        });
+    }
+    let (document_count, version_count) = {
+        let mut guard = state.history_db.lock().map_err(|_| history_lock_error())?;
+        match ensure_history_db_open(&mut guard, &state.history_dir, false)? {
+            Some(db) => db.count_stats()?,
+            None => (0, 0),
+        }
+    };
+    let history_dir = state.history_dir.clone();
+    let total_bytes = tokio::task::spawn_blocking(move || dir_size_recursive(&history_dir))
+        .await
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    Ok(HistoryLocalDataInfo {
+        document_count,
+        version_count,
+        total_bytes,
+    })
+}
+
+#[tauri::command]
+fn cmd_history_clear_local_data(state: State<'_, AppState>) -> AppResult<HistoryClearDataResult> {
+    let mut guard = state.history_db.lock().map_err(|_| history_lock_error())?;
+    let removed_versions = if let Some(db) =
+        ensure_history_db_open(&mut guard, &state.history_dir, false)?
+    {
+        db.count_stats()?.1
+    } else {
+        0
+    };
+    // Release SQLite file handles before removing the directory (required on Windows)
+    *guard = None;
+    drop(guard);
+
+    let reclaimed_bytes = dir_size_recursive(&state.history_dir);
+    if state.history_dir.exists() {
+        std::fs::remove_dir_all(&state.history_dir)?;
+    }
+    Ok(HistoryClearDataResult {
+        removed_versions,
+        reclaimed_bytes,
+    })
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tracing_subscriber::fmt()
@@ -936,6 +1088,8 @@ pub fn run() {
             let asr_dir = plugins_root.join("transcribe");
             migrate_legacy_plugin_dir(&app_data.join("asr"), &asr_dir);
 
+            let history_dir = plugins_root.join("history");
+
             let (db, recovered_backup) = FlomoDb::open_with_recovery(&db_path)
                 .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))?;
             let db_recovered = recovered_backup.is_some();
@@ -954,6 +1108,8 @@ pub fn run() {
                 db_recovered,
                 assets_dir,
                 asr_dir,
+                history_dir,
+                history_db: Mutex::new(None),
                 asr_download_cancel: Arc::new(AtomicBool::new(false)),
                 asr_transcribe_cancel: Arc::new(AtomicBool::new(false)),
                 updater: Arc::new(UpdaterState::default()),
@@ -1017,6 +1173,13 @@ pub fn run() {
             cmd_updater_check,
             cmd_updater_install,
             cmd_updater_cancel,
+            cmd_history_record_version,
+            cmd_history_list_versions,
+            cmd_history_get_version,
+            cmd_history_update_label,
+            cmd_history_delete_version,
+            cmd_history_get_local_data_info,
+            cmd_history_clear_local_data,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Linery Tauri application");

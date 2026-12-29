@@ -85,8 +85,9 @@ interface AppStore {
   // Editor & UI
   mode: EditorMode;
   leftSidebarOpen: boolean;
-  leftSidebarTab: 'files' | 'outline';
+  leftSidebarTab: string;
   rightSidebarOpen: boolean;
+  centerOverlayOwner: string | null;
   focusMode: boolean;
   theme: ThemePreference;
   fontPreset: FontPreset;
@@ -149,9 +150,11 @@ interface AppStore {
   setMode: (mode: EditorMode) => void;
   toggleMode: () => void;
   toggleLeftSidebar: () => void;
-  setLeftSidebarTab: (tab: 'files' | 'outline') => void;
+  setLeftSidebarTab: (tab: string) => void;
+  revealLeftSidebarTab: (tab: string) => void;
   toggleRightSidebar: () => void;
   setRightSidebarOpen: (open: boolean) => void;
+  setCenterOverlayOwner: (owner: string | null) => void;
   toggleFocusMode: () => void;
   setFocusMode: (focus: boolean) => void;
   setTheme: (theme: ThemePreference) => void;
@@ -283,6 +286,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   leftSidebarOpen: true,
   leftSidebarTab: 'files',
   rightSidebarOpen: false,
+  centerOverlayOwner: null,
   focusMode: false,
   theme: getInitialTheme(),
   fontPreset: getInitialFont(),
@@ -377,8 +381,11 @@ export const useAppStore = create<AppStore>((set, get) => ({
   toggleMode: () => set((s) => ({ mode: s.mode === 'wysiwyg' ? 'source' : 'wysiwyg' })),
   toggleLeftSidebar: () => set((s) => ({ leftSidebarOpen: !s.leftSidebarOpen })),
   setLeftSidebarTab: (leftSidebarTab) => set({ leftSidebarTab }),
+  revealLeftSidebarTab: (leftSidebarTab) =>
+    set({ leftSidebarOpen: true, focusMode: false, leftSidebarTab }),
   toggleRightSidebar: () => set((s) => ({ rightSidebarOpen: !s.rightSidebarOpen })),
   setRightSidebarOpen: (rightSidebarOpen) => set({ rightSidebarOpen }),
+  setCenterOverlayOwner: (centerOverlayOwner) => set({ centerOverlayOwner }),
   toggleFocusMode: () => set((s) => ({ focusMode: !s.focusMode })),
   setFocusMode: (focusMode) => set({ focusMode }),
   setTheme: (theme) => {

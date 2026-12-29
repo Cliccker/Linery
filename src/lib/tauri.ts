@@ -5,17 +5,23 @@ import type {
   AsrTranscribeResult,
   BootstrapPayload,
   DocumentPayload,
+  DocumentVersionDetail,
+  DocumentVersionMeta,
   FlomoMcpConfig,
   FlomoMemo,
   FlomoStats,
   FlomoSyncSummary,
   FlomoTagCount,
   FlomoUpdateResult,
+  HistoryClearDataResult,
+  HistoryLocalDataInfo,
   ImportSummary,
   McpConnectionTestResult,
   PandocEnvInfo,
   PandocExportRequest,
   PandocExportResult,
+  RecordVersionOutcome,
+  RecordVersionRequest,
   RecoverySnapshot,
   ResolvedLocalAsset,
   SaveResult,
@@ -166,4 +172,19 @@ export const api = {
   updaterCheck: () => invoke<UpdateCheckResult>('cmd_updater_check'),
   updaterInstall: () => invoke<void>('cmd_updater_install'),
   updaterCancel: () => invoke<void>('cmd_updater_cancel'),
+
+  historyRecordVersion: (req: RecordVersionRequest) =>
+    invoke<RecordVersionOutcome>('cmd_history_record_version', { req }),
+  historyListVersions: (filePath: string, limit = 100) =>
+    invoke<DocumentVersionMeta[]>('cmd_history_list_versions', { filePath, limit }),
+  historyGetVersion: (id: string) =>
+    invoke<DocumentVersionDetail>('cmd_history_get_version', { id }),
+  historyUpdateLabel: (id: string, label: string | null) =>
+    invoke<DocumentVersionMeta>('cmd_history_update_label', { id, label }),
+  historyDeleteVersion: (id: string) =>
+    invoke<boolean>('cmd_history_delete_version', { id }),
+  historyGetLocalDataInfo: () =>
+    invoke<HistoryLocalDataInfo>('cmd_history_get_local_data_info'),
+  historyClearLocalData: () =>
+    invoke<HistoryClearDataResult>('cmd_history_clear_local_data'),
 };
