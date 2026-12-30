@@ -112,9 +112,10 @@ test('Issue #27: theme.css semantic color pairs satisfy WCAG AA (>= 4.50:1) in b
     for (const surface of ['--bg-canvas', '--bg-sidebar', '--bg-elevated', '--bg-subtle']) {
       checkPair(mode, '--ink-secondary', surface);
     }
-    for (const surface of ['--bg-canvas', '--bg-sidebar', '--bg-elevated']) {
+    for (const surface of ['--bg-canvas', '--bg-sidebar', '--bg-elevated', '--bg-active']) {
       checkPair(mode, '--amber', surface);
     }
+    checkPair(mode, '--sage', '--bg-sidebar', '--accent-soft');
     checkPair(mode, '--danger', '--bg-elevated', '--danger-soft');
     checkPair(mode, '--accent', '--bg-elevated', '--accent-soft');
     checkPair(mode, '--on-accent', '--accent');

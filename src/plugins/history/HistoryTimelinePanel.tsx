@@ -1,9 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BookmarkPlus, Check, History, Loader2, Pencil, Trash2, X } from 'lucide-react';
 import { useAppStore } from '../../stores/useAppStore';
-import { computeWordStats } from '../../lib/markdown';
 import { Button, IconButton } from '../../components/ui';
-import { formatVersionTimestamp, formatWordDelta } from './historyModel';
+import {
+  formatVersionIso,
+  formatVersionTimeOnly,
+  formatVersionTimestamp,
+  formatWordDelta,
+  groupVersionsByDay,
+} from './historyModel';
 import { useHistoryStore } from './useHistoryStore';
 
 interface HistorySidebarSlotProps {
@@ -17,7 +22,7 @@ export function HistoryHeaderActions({ onSaveDocument: _onSaveDocument }: Histor
 
   return (
     <IconButton
-      tactile
+      tone={composerOpen ? 'active' : 'neutral'}
       disabled={!currentFilePath}
       aria-pressed={composerOpen}
       title={currentFilePath ? '保存当前版本 (Ctrl+Alt+S)' : '请先保存文档到本地'}
@@ -59,7 +64,7 @@ export function HistoryTimelinePanel({ onSaveDocument }: HistorySidebarSlotProps
   const composerComposingRef = useRef(false);
   const editComposingRef = useRef(false);
 
-  const liveWordCount = useMemo(() => computeWordStats(markdown).totalWords, [markdown]);
+  const groupedVersions = useMemo(() => groupVersionsByDay(versions), [versions]);
 
   useEffect(() => {
     if (trackedFilePath !== currentFilePath) {
@@ -120,10 +125,10 @@ export function HistoryTimelinePanel({ onSaveDocument }: HistorySidebarSlotProps
   }
 
   return (
-    <div className="ln-scroll flex-1 min-h-0 overflow-y-auto px-2 py-2 flex flex-col gap-2">
+    <div className="ln-scroll flex-1 min-h-0 overflow-y-auto px-1.5 py-2 flex flex-col gap-1">
       {/* Inline manual snapshot composer */}
       {composerOpen && (
-        <div className="rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-strong)] p-2 flex flex-col gap-2">
+        <div className="mx-0.5 mb-1.5 rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-strong)] p-2 flex flex-col gap-1.5">
           <input
             ref={composerInputRef}
             type="text"
@@ -140,6 +145,9 @@ export function HistoryTimelinePanel({ onSaveDocument }: HistorySidebarSlotProps
             }}
             onKeyDown={(e) => {
               if (composerComposingRef.current || e.nativeEvent.isComposing || e.keyCode === 229) {
+                if (e.key === 'Escape') {
+                  e.stopPropagation();
+                }
                 return;
               }
               if (e.key === 'Escape') {
@@ -152,7 +160,7 @@ export function HistoryTimelinePanel({ onSaveDocument }: HistorySidebarSlotProps
             }}
             className="ln-input w-full px-2 py-1 text-[12px]"
           />
-          <div className="flex items-center justify-end gap-1.5">
+          <div className="flex items-center justify-end gap-1">
             <Button
               variant="ghost"
               size="xs"
@@ -173,202 +181,257 @@ export function HistoryTimelinePanel({ onSaveDocument }: HistorySidebarSlotProps
         </div>
       )}
 
-      {/* Pinned current live document node */}
+      {/* Compact single-row pinned current draft item */}
       <button
         type="button"
         aria-current={selectedVersionId === null ? 'true' : undefined}
         onClick={closePreview}
-        className={`w-full text-left rounded-lg px-2.5 py-2 border transition-colors cursor-pointer ${
+        className={`w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-left transition-colors cursor-pointer ${
           selectedVersionId === null
-            ? 'bg-[var(--bg-active)] border-[var(--border-strong)] text-[var(--ink-primary)]'
-            : 'bg-[var(--bg-elevated)]/60 border-[var(--border-hairline)] text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]'
+            ? 'bg-[var(--bg-active)] text-[var(--ink-primary)] font-medium'
+            : 'text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)]'
         }`}
       >
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-[12.5px] font-medium truncate">当前编辑稿</span>
+        <span className="flex items-center gap-2 min-w-0">
           <span
-            className={`text-[11px] shrink-0 ${
-              isDirty ? 'text-[var(--amber)]' : 'text-[var(--sage)]'
+            aria-hidden="true"
+            className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+              isDirty ? 'bg-[var(--amber)]' : 'bg-[var(--sage)]'
             }`}
-          >
-            {isDirty ? '未保存' : '已保存'}
-          </span>
-        </div>
-        <div className="mt-1 text-[11.5px] text-[var(--ink-secondary)] tabular-nums">
-          {liveWordCount} 字
-        </div>
+          />
+          <span className="text-[12.5px] truncate">当前编辑稿</span>
+        </span>
+        <span
+          className={`text-[11px] shrink-0 ${
+            selectedVersionId !== null
+              ? 'text-[var(--accent)]'
+              : isDirty
+              ? 'text-[var(--amber)]'
+              : 'text-[var(--ink-secondary)]'
+          }`}
+        >
+          {selectedVersionId !== null ? '返回编辑' : isDirty ? '未保存' : '已保存'}
+        </span>
       </button>
 
-      {/* History count header */}
-      <div className="px-1 pt-1 flex items-center justify-between text-[11.5px] text-[var(--ink-secondary)]">
-        <span className="tabular-nums">{versions.length} 个历史版本</span>
-        {loading && (
-          <Loader2 className="w-3 h-3 animate-spin text-[var(--ink-secondary)]" aria-hidden="true" />
-        )}
-      </div>
-
-      {/* Timeline list */}
-      {versions.length === 0 && !loading ? (
+      {/* Subtle loading indicator when refreshing */}
+      {loading && versions.length === 0 ? (
+        <div className="px-2 py-6 flex items-center justify-center gap-1.5 text-[12px] text-[var(--ink-secondary)]">
+          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+          <span>加载中…</span>
+        </div>
+      ) : versions.length === 0 ? (
         <div className="px-2 py-6 text-center text-[12px] text-[var(--ink-secondary)] leading-relaxed">
-          暂无历史版本，编辑保存或点击右上角按钮即可记录。
+          暂无历史版本，保存或点击右上角书签即可记录。
         </div>
       ) : (
-        <ol className="relative ml-2 pl-3 border-l border-[var(--border-hairline)] flex flex-col gap-1.5 pb-4">
-          {versions.map((v) => {
-            const isSelected = selectedVersionId === v.id;
-            const isEditing = editingId === v.id;
-            const timeLabel = formatVersionTimestamp(v.createdAtMs);
-            const dotClass =
-              v.source === 'manual' || Boolean(v.label)
-                ? 'bg-[var(--accent)]'
-                : v.source === 'restore_backup'
-                ? 'bg-[var(--amber)]'
-                : 'bg-[var(--border-strong)]';
+        <div className="flex flex-col gap-2 pt-1 pb-4">
+          {groupedVersions.map((group) => (
+            <section key={group.key} aria-label={group.label}>
+              <div className="px-2 py-1 flex items-center justify-between text-[11px] text-[var(--ink-secondary)]">
+                <span>{group.label}</span>
+                <span className="tabular-nums">{group.items.length}</span>
+              </div>
 
-            return (
-              <li key={v.id} className="relative group">
-                <span
-                  aria-hidden="true"
-                  className={`absolute -left-[16.5px] top-3 w-2 h-2 rounded-full ring-2 ring-[var(--bg-sidebar)] ${dotClass}`}
-                />
+              <ol className="relative ml-2.5 pl-2.5 border-l border-[var(--border-hairline)] flex flex-col gap-0.5">
+                {group.items.map((v) => {
+                  const isSelected = selectedVersionId === v.id;
+                  const isEditing = editingId === v.id;
+                  const shortTime = formatVersionTimeOnly(v.createdAtMs);
+                  const fullTime = formatVersionTimestamp(v.createdAtMs);
+                  const isoTime = formatVersionIso(v.createdAtMs);
+                  const dotClass = isSelected
+                    ? 'bg-[var(--accent)] ring-2 ring-[var(--accent-soft)]'
+                    : v.source === 'manual' || Boolean(v.label)
+                    ? 'bg-[var(--accent)]'
+                    : v.source === 'restore_backup'
+                    ? 'bg-[var(--amber)]'
+                    : 'bg-[var(--border-strong)]';
+                  const sourceTag =
+                    v.source === 'manual' ? '手动' : v.source === 'restore_backup' ? '备份' : null;
 
-                {isEditing ? (
-                  <div className="rounded-lg bg-[var(--bg-elevated)] border border-[var(--border-strong)] p-2 flex flex-col gap-1.5">
-                    <input
-                      autoFocus
-                      type="text"
-                      aria-label={`编辑版本备注 ${timeLabel}`}
-                      placeholder="输入备注（留空可清除）"
-                      value={editingLabel}
-                      maxLength={120}
-                      onChange={(e) => setEditingLabel(e.target.value)}
-                      onCompositionStart={() => {
-                        editComposingRef.current = true;
-                      }}
-                      onCompositionEnd={() => {
-                        editComposingRef.current = false;
-                      }}
-                      onKeyDown={(e) => {
-                        if (
-                          editComposingRef.current ||
-                          e.nativeEvent.isComposing ||
-                          e.keyCode === 229
-                        ) {
-                          return;
-                        }
-                        if (e.key === 'Escape') {
-                          e.preventDefault();
-                          setEditingId(null);
-                          setEditingLabel('');
-                        } else if (e.key === 'Enter') {
-                          e.preventDefault();
-                          void handleEditSubmit(v.id);
-                        }
-                      }}
-                      className="ln-input w-full px-2 py-1 text-[12px]"
-                    />
-                    <div className="flex items-center justify-end gap-1">
-                      <IconButton
-                        aria-label="取消编辑备注"
-                        onClick={() => {
-                          setEditingId(null);
-                          setEditingLabel('');
-                        }}
-                        className="p-1 rounded"
-                      >
-                        <X className="w-3 h-3" aria-hidden="true" />
-                      </IconButton>
-                      <IconButton
-                        tone="active"
-                        aria-label="确认保存备注"
-                        onClick={() => void handleEditSubmit(v.id)}
-                        className="p-1 rounded"
-                      >
-                        <Check className="w-3 h-3" aria-hidden="true" />
-                      </IconButton>
-                    </div>
-                  </div>
-                ) : (
-                  <div
-                    className={`rounded-lg border px-2.5 py-2 transition-colors ${
-                      isSelected
-                        ? 'bg-[var(--accent-soft)] border-[var(--accent)]'
-                        : 'bg-[var(--bg-elevated)]/45 border-[var(--border-hairline)] hover:bg-[var(--bg-subtle)]'
-                    }`}
-                  >
-                    <button
-                      type="button"
-                      aria-current={isSelected ? 'true' : undefined}
-                      onClick={() => void selectVersion(v.id)}
-                      className="w-full text-left bg-transparent border-0 p-0 cursor-pointer flex flex-col gap-1"
-                    >
-                      <div className="flex items-center justify-between gap-1.5 min-w-0">
-                        <time
-                          dateTime={new Date(v.createdAtMs).toISOString()}
-                          className="text-[11.5px] font-medium text-[var(--ink-secondary)] tabular-nums truncate"
+                  return (
+                    <li key={v.id} className="relative group">
+                      <span
+                        aria-hidden="true"
+                        className={`absolute -left-[13.5px] top-[12px] w-1.5 h-1.5 rounded-full transition-colors ${dotClass}`}
+                      />
+
+                      {isEditing ? (
+                        <div className="rounded-md bg-[var(--bg-elevated)] border border-[var(--border-strong)] p-1.5 flex flex-col gap-1">
+                          <input
+                            autoFocus
+                            type="text"
+                            aria-label={`编辑版本备注 ${fullTime}`}
+                            placeholder="输入备注（留空可清除）"
+                            value={editingLabel}
+                            maxLength={120}
+                            onChange={(e) => setEditingLabel(e.target.value)}
+                            onCompositionStart={() => {
+                              editComposingRef.current = true;
+                            }}
+                            onCompositionEnd={() => {
+                              editComposingRef.current = false;
+                            }}
+                            onKeyDown={(e) => {
+                              if (
+                                editComposingRef.current ||
+                                e.nativeEvent.isComposing ||
+                                e.keyCode === 229
+                              ) {
+                                if (e.key === 'Escape') {
+                                  e.stopPropagation();
+                                }
+                                return;
+                              }
+                              if (e.key === 'Escape') {
+                                e.preventDefault();
+                                setEditingId(null);
+                                setEditingLabel('');
+                              } else if (e.key === 'Enter') {
+                                e.preventDefault();
+                                void handleEditSubmit(v.id);
+                              }
+                            }}
+                            className="ln-input w-full px-1.5 py-0.5 text-[12px]"
+                          />
+                          <div className="flex items-center justify-end gap-0.5">
+                            <IconButton
+                              aria-label="取消编辑备注"
+                              onClick={() => {
+                                setEditingId(null);
+                                setEditingLabel('');
+                              }}
+                              className="p-0.5 rounded"
+                            >
+                              <X className="w-3 h-3" aria-hidden="true" />
+                            </IconButton>
+                            <IconButton
+                              tone="active"
+                              aria-label="确认保存备注"
+                              onClick={() => void handleEditSubmit(v.id)}
+                              className="p-0.5 rounded"
+                            >
+                              <Check className="w-3 h-3" aria-hidden="true" />
+                            </IconButton>
+                          </div>
+                        </div>
+                      ) : (
+                        <div
+                          className={`flex items-start justify-between gap-1 rounded-md px-2 py-1.5 transition-colors ${
+                            isSelected
+                              ? 'bg-[var(--accent-soft)] text-[var(--ink-primary)]'
+                              : 'hover:bg-[var(--bg-subtle)] text-[var(--ink-primary)]'
+                          }`}
                         >
-                          {timeLabel}
-                        </time>
-                        {v.source === 'manual' && (
-                          <span className="ln-badge !text-[10px] !py-0 !px-1.5 shrink-0">
-                            手动
-                          </span>
-                        )}
-                        {v.source === 'restore_backup' && (
-                          <span className="ln-badge !text-[10px] !py-0 !px-1.5 shrink-0">
-                            备份
-                          </span>
-                        )}
-                      </div>
+                          <button
+                            type="button"
+                            aria-current={isSelected ? 'true' : undefined}
+                            onClick={() => void selectVersion(v.id)}
+                            className="flex-1 min-w-0 overflow-hidden text-left bg-transparent border-0 p-0 cursor-pointer flex flex-col gap-0.5"
+                          >
+                            {v.label ? (
+                              <>
+                                <span className="text-[12.5px] font-medium leading-snug text-[var(--ink-primary)] truncate">
+                                  {v.label}
+                                </span>
+                                <span className="flex items-center gap-1.5 text-[11px] text-[var(--ink-secondary)] tabular-nums min-w-0 overflow-hidden">
+                                  <time
+                                    dateTime={isoTime}
+                                    title={fullTime}
+                                    className="text-[var(--ink-secondary)] shrink-0"
+                                  >
+                                    {shortTime}
+                                  </time>
+                                  <span
+                                    className="truncate"
+                                    title={`${v.wordCount} 字${
+                                      v.wordDelta !== 0 ? ` ${formatWordDelta(v.wordDelta)}` : ''
+                                    }`}
+                                  >
+                                    <span aria-hidden="true" className="mr-1">
+                                      ·
+                                    </span>
+                                    {v.wordCount} 字
+                                    {v.wordDelta !== 0 && (
+                                      <span
+                                        className={`ml-1 ${
+                                          v.wordDelta > 0
+                                            ? 'text-[var(--sage)]'
+                                            : 'text-[var(--danger)]'
+                                        }`}
+                                      >
+                                        {formatWordDelta(v.wordDelta)}
+                                      </span>
+                                    )}
+                                  </span>
+                                </span>
+                              </>
+                            ) : (
+                              <span className="flex items-center gap-1.5 text-[12px] leading-snug tabular-nums min-w-0 overflow-hidden">
+                                <time
+                                  dateTime={isoTime}
+                                  title={fullTime}
+                                  className={`shrink-0 ${
+                                    isSelected
+                                      ? 'font-medium text-[var(--ink-primary)]'
+                                      : 'text-[var(--ink-secondary)]'
+                                  }`}
+                                >
+                                  {shortTime}
+                                </time>
+                                <span className="text-[11px] text-[var(--ink-secondary)] truncate">
+                                  {v.wordCount} 字
+                                  {v.wordDelta !== 0 && (
+                                    <span
+                                      className={`ml-1 ${
+                                        v.wordDelta > 0
+                                          ? 'text-[var(--sage)]'
+                                          : 'text-[var(--danger)]'
+                                      }`}
+                                    >
+                                      {formatWordDelta(v.wordDelta)}
+                                    </span>
+                                  )}
+                                  {sourceTag && (
+                                    <span className="ml-1 text-[var(--accent)]">· {sourceTag}</span>
+                                  )}
+                                </span>
+                              </span>
+                            )}
+                          </button>
 
-                      {v.label && (
-                        <div className="text-[12.5px] text-[var(--ink-primary)] font-medium leading-snug break-words">
-                          {v.label}
+                          <div className="ln-hover-actions flex items-center gap-0.5 shrink-0 pt-0.5">
+                            <IconButton
+                              title="编辑版本备注"
+                              aria-label={`编辑版本备注 ${fullTime}`}
+                              onClick={() => {
+                                setEditingId(v.id);
+                                setEditingLabel(v.label ?? '');
+                              }}
+                              className="p-0.5 rounded"
+                            >
+                              <Pencil className="w-3 h-3" aria-hidden="true" />
+                            </IconButton>
+                            <IconButton
+                              tone="danger"
+                              title="删除此版本"
+                              aria-label={`删除版本 ${fullTime}`}
+                              onClick={() => void deleteVersion(v.id)}
+                              className="p-0.5 rounded"
+                            >
+                              <Trash2 className="w-3 h-3" aria-hidden="true" />
+                            </IconButton>
+                          </div>
                         </div>
                       )}
-
-                      <div className="flex items-center justify-between gap-2 text-[11.5px] text-[var(--ink-secondary)] tabular-nums">
-                        <span>{v.wordCount} 字</span>
-                        {v.wordDelta !== 0 && (
-                          <span
-                            className={
-                              v.wordDelta > 0 ? 'text-[var(--sage)]' : 'text-[var(--danger)]'
-                            }
-                          >
-                            {formatWordDelta(v.wordDelta)}
-                          </span>
-                        )}
-                      </div>
-                    </button>
-
-                    <div className="ln-hover-actions mt-1 pt-1 border-t border-[var(--border-hairline)] flex items-center justify-end gap-0.5">
-                      <IconButton
-                        title="编辑版本备注"
-                        aria-label={`编辑版本备注 ${timeLabel}`}
-                        onClick={() => {
-                          setEditingId(v.id);
-                          setEditingLabel(v.label ?? '');
-                        }}
-                        className="p-0.5 rounded"
-                      >
-                        <Pencil className="w-3 h-3" aria-hidden="true" />
-                      </IconButton>
-                      <IconButton
-                        tone="danger"
-                        title="删除此版本"
-                        aria-label={`删除版本 ${timeLabel}`}
-                        onClick={() => void deleteVersion(v.id)}
-                        className="p-0.5 rounded"
-                      >
-                        <Trash2 className="w-3 h-3" aria-hidden="true" />
-                      </IconButton>
-                    </div>
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ol>
+                    </li>
+                  );
+                })}
+              </ol>
+            </section>
+          ))}
+        </div>
       )}
     </div>
   );

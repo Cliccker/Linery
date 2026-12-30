@@ -2,7 +2,6 @@ import { lazy } from 'react';
 import { BookmarkPlus, Check, History } from 'lucide-react';
 import { api } from '../../lib/tauri';
 import { useAppStore } from '../../stores/useAppStore';
-import { IconButton } from '../../components/ui';
 import type { EditorCenterOverlayProps, LineryPlugin } from '../types';
 import { formatHistoryBytes } from './historyModel';
 import { useHistoryStore } from './useHistoryStore';
@@ -88,27 +87,6 @@ function HistoryTopbarMenuItems({ onCloseMenu }: { onCloseMenu: () => void }) {
   );
 }
 
-function HistoryStatusBarWidget() {
-  const leftSidebarOpen = useAppStore((s) => s.leftSidebarOpen);
-  const leftSidebarTab = useAppStore((s) => s.leftSidebarTab);
-  const focusMode = useAppStore((s) => s.focusMode);
-  const isVisible = leftSidebarOpen && !focusMode && leftSidebarTab === 'history';
-
-  return (
-    <IconButton
-      onClick={toggleHistoryTimeline}
-      tone={isVisible ? 'active' : 'neutral'}
-      aria-pressed={isVisible}
-      title="切换历史时间线 (Ctrl+Shift+H)"
-      aria-label="切换历史时间线"
-      className="px-1.5 py-0.5 text-[11.5px] rounded-md gap-1"
-    >
-      <History className="w-3 h-3" aria-hidden="true" />
-      <span>版本历史</span>
-    </IconButton>
-  );
-}
-
 export const historyPlugin: LineryPlugin = {
   id: 'history',
   name: '版本管理',
@@ -122,7 +100,6 @@ export const historyPlugin: LineryPlugin = {
     { keys: 'Ctrl / Cmd + Alt + S', desc: '手动保存当前版本' },
   ],
   TopbarMenuItems: HistoryTopbarMenuItems,
-  StatusBarWidgets: HistoryStatusBarWidget,
   leftSidebarTab: {
     id: 'history',
     label: '历史',
@@ -164,6 +141,9 @@ export const historyPlugin: LineryPlugin = {
     useHistoryStore.getState().handleEntryRenamed(oldPath, newPath);
   },
   handleKeyDown: (e) => {
+    if (e.isComposing || e.keyCode === 229) {
+      return false;
+    }
     if (e.key === 'Escape' && useHistoryStore.getState().selectedVersionId !== null) {
       e.preventDefault();
       useHistoryStore.getState().closePreview();
@@ -175,7 +155,12 @@ export const historyPlugin: LineryPlugin = {
       toggleHistoryTimeline();
       return true;
     }
-    if (mod && e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') {
+    if (
+      mod &&
+      e.altKey &&
+      !e.shiftKey &&
+      (e.code === 'KeyS' || e.key.toLowerCase() === 's')
+    ) {
       e.preventDefault();
       void useHistoryStore.getState().createManualVersion();
       return true;

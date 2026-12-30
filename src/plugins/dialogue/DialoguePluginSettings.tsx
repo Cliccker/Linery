@@ -25,7 +25,7 @@ const INSERT_STYLE_OPTIONS: SegmentedOption<DialogueInsertStyle>[] = [
   { id: 'blockquote', label: '引用' },
 ];
 
-const PREVIEW_SAMPLE_TEXT = '理发师说的稍微修一下，和老板说的稍微加个班是一套计量单位。';
+const PREVIEW_SAMPLE_TEXT = '所有人的生活都很好笑，我们在上帝眼中就是一群卡通小人儿';
 
 function sliderVars(min: number, max: number, value: number): CSSProperties {
   return {

@@ -15,6 +15,7 @@ import {
   DEFAULT_HISTORY_PREFS,
   deserializeHistoryPrefs,
   HISTORY_PREFS_SETTING_KEY,
+  normalizeLineEndings,
   serializeHistoryPrefs,
   shouldRecordAutoSnapshot,
   type HistoryPluginPrefs,
@@ -346,7 +347,8 @@ export const useHistoryStore = create<HistoryStoreState>((set, get) => ({
     try {
       const deleted = await api.historyDeleteVersion(id);
       if (!deleted) return false;
-      if (get().selectedVersionId === id) {
+      const wasSelected = get().selectedVersionId === id;
+      if (wasSelected) {
         get().closePreview();
       }
       const currentPath = useAppStore.getState().currentFilePath;
@@ -354,6 +356,18 @@ export const useHistoryStore = create<HistoryStoreState>((set, get) => ({
         await get().refreshVersions(currentPath);
       } else {
         set((s) => ({ versions: s.versions.filter((v) => v.id !== id) }));
+      }
+      const activeSelectedId = get().selectedVersionId;
+      const activeDetail = get().selectedDetail;
+      if (
+        !wasSelected &&
+        activeSelectedId &&
+        (activeDetail?.prevVersionId === id || activeDetail === null)
+      ) {
+        const refreshed = await api.historyGetVersion(activeSelectedId).catch(() => null);
+        if (refreshed && get().selectedVersionId === activeSelectedId) {
+          set({ selectedDetail: refreshed, detailLoading: false });
+        }
       }
       useAppStore.getState().showToast('已删除该历史版本', 'info');
       return true;
@@ -368,7 +382,7 @@ export const useHistoryStore = create<HistoryStoreState>((set, get) => ({
     if (
       !appState.currentFilePath ||
       appState.markdown.trim().length === 0 ||
-      appState.markdown === targetContent
+      normalizeLineEndings(appState.markdown) === normalizeLineEndings(targetContent)
     ) {
       return false;
     }

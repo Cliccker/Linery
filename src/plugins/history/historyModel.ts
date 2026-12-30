@@ -105,23 +105,81 @@ function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
-export function formatVersionTimestamp(createdAtMs: number, nowMs = Date.now()): string {
-  const target = new Date(createdAtMs);
-  const now = new Date(nowMs);
-  const timePart = `${pad2(target.getHours())}:${pad2(target.getMinutes())}`;
+function toValidDate(ms: number): Date | null {
+  if (!Number.isFinite(ms)) return null;
+  const d = new Date(ms);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
 
+export function normalizeLineEndings(text: string): string {
+  return text.replace(/\r\n/g, '\n');
+}
+
+export function formatVersionIso(createdAtMs: number): string | undefined {
+  const target = toValidDate(createdAtMs);
+  return target ? target.toISOString() : undefined;
+}
+
+export function formatVersionTimeOnly(createdAtMs: number): string {
+  const target = toValidDate(createdAtMs);
+  if (!target) return '--:--';
+  return `${pad2(target.getHours())}:${pad2(target.getMinutes())}`;
+}
+
+export function getVersionDateGroupLabel(createdAtMs: number, nowMs = Date.now()): string {
+  const target = toValidDate(createdAtMs);
+  if (!target) return '未知日期';
+  const now = toValidDate(nowMs) ?? new Date();
   const targetDay = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime();
   const nowDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const diffDays = Math.round((nowDay - targetDay) / 86_400_000);
 
-  if (diffDays === 0) return `今天 ${timePart}`;
-  if (diffDays === 1) return `昨天 ${timePart}`;
+  if (diffDays === 0) return '今天';
+  if (diffDays === 1) return '昨天';
 
   const datePart = `${pad2(target.getMonth() + 1)}-${pad2(target.getDate())}`;
   if (target.getFullYear() === now.getFullYear()) {
-    return `${datePart} ${timePart}`;
+    return datePart;
   }
-  return `${target.getFullYear()}-${datePart} ${timePart}`;
+  return `${target.getFullYear()}-${datePart}`;
+}
+
+export interface VersionDateGroup<T> {
+  key: string;
+  label: string;
+  items: T[];
+}
+
+export function groupVersionsByDay<T extends { createdAtMs: number }>(
+  versions: readonly T[],
+  nowMs = Date.now()
+): VersionDateGroup<T>[] {
+  const groupMap = new Map<string, VersionDateGroup<T>>();
+  for (const item of versions) {
+    const d = toValidDate(item.createdAtMs);
+    const key = d
+      ? `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
+      : 'invalid-date';
+    const existing = groupMap.get(key);
+    if (existing) {
+      existing.items.push(item);
+    } else {
+      groupMap.set(key, {
+        key,
+        label: getVersionDateGroupLabel(item.createdAtMs, nowMs),
+        items: [item],
+      });
+    }
+  }
+  return Array.from(groupMap.values());
+}
+
+export function formatVersionTimestamp(createdAtMs: number, nowMs = Date.now()): string {
+  const target = toValidDate(createdAtMs);
+  if (!target) return '未知时间';
+  const timePart = formatVersionTimeOnly(createdAtMs);
+  const dayLabel = getVersionDateGroupLabel(createdAtMs, nowMs);
+  return `${dayLabel} ${timePart}`;
 }
 
 export function formatWordDelta(delta: number): string {

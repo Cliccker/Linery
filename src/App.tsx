@@ -1039,45 +1039,59 @@ export default function App() {
 
       if (isSettingsOpen) {
         if (e.key === 'Escape') {
-          if (e.defaultPrevented || document.querySelector('dialog[open]')) return;
+          if (
+            e.isComposing ||
+            e.keyCode === 229 ||
+            e.defaultPrevented ||
+            document.querySelector('dialog[open]')
+          ) {
+            return;
+          }
           e.preventDefault();
           setSettingsModalOpen(false);
         }
         return;
       }
 
-      if (mod && e.key === '/') {
+      if (mod && !e.altKey && e.key === '/') {
         e.preventDefault();
         toggleMode();
-      } else if (mod && e.shiftKey && e.key.toLowerCase() === 's') {
+      } else if (mod && !e.altKey && e.shiftKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
         handleSave({ saveAs: true });
-      } else if (mod && !e.shiftKey && e.key.toLowerCase() === 's') {
+      } else if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
         handleSave();
-      } else if (mod && e.key.toLowerCase() === 'n') {
+      } else if (mod && !e.altKey && e.key.toLowerCase() === 'n') {
         e.preventDefault();
         handleNewDraft();
-      } else if (mod && e.shiftKey && e.key.toLowerCase() === 'o') {
+      } else if (mod && !e.altKey && e.shiftKey && e.key.toLowerCase() === 'o') {
         e.preventDefault();
         handleOpenWorkspace();
-      } else if (mod && !e.shiftKey && e.key.toLowerCase() === 'o') {
+      } else if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'o') {
         e.preventDefault();
         handleOpenSingleFile();
-      } else if (mod && e.key.toLowerCase() === 'p') {
+      } else if (mod && !e.altKey && e.key.toLowerCase() === 'p') {
         e.preventDefault();
         setQuickSwitcherOpen(true);
-      } else if (mod && e.key === '\\') {
+      } else if (mod && !e.altKey && e.key === '\\') {
         e.preventDefault();
         toggleLeftSidebar();
-      } else if (mod && e.key.toLowerCase() === 'e') {
+      } else if (mod && !e.altKey && e.key.toLowerCase() === 'e') {
         e.preventDefault();
         setExportModalOpen(true);
-      } else if (mod && e.shiftKey && e.key.toLowerCase() === 'j') {
+      } else if (mod && !e.altKey && e.shiftKey && e.key.toLowerCase() === 'j') {
         e.preventDefault();
         toggleFocusMode();
       } else if (e.key === 'Escape') {
-        if (e.defaultPrevented || document.querySelector('dialog[open]')) return;
+        if (
+          e.isComposing ||
+          e.keyCode === 229 ||
+          e.defaultPrevented ||
+          document.querySelector('dialog[open]')
+        ) {
+          return;
+        }
         const enabled = getEnabledPlugins(useAppStore.getState().enabledPlugins);
         for (const plugin of enabled) {
           if (plugin.handleKeyDown?.(e)) {

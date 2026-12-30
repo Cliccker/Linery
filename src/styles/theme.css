@@ -42,12 +42,12 @@
   --accent-soft: light-dark(rgba(156, 74, 59, 0.10), rgba(216, 138, 122, 0.13));
   --accent-hover: light-dark(#843B2E, #E29A8B);
   --on-accent: light-dark(#FFFFFF, #191816);
-  --sage: light-dark(#4E6E58, #74A383);
-  --sage-soft: light-dark(rgba(78, 110, 88, 0.09), rgba(116, 163, 131, 0.14));
-  --sage-border: light-dark(rgba(78, 110, 88, 0.30), rgba(116, 163, 131, 0.34));
-  --amber: light-dark(#8A5D1F, #D4A159);
-  --amber-soft: light-dark(rgba(138, 93, 31, 0.10), rgba(212, 161, 89, 0.14));
-  --amber-border: light-dark(rgba(138, 93, 31, 0.32), rgba(212, 161, 89, 0.36));
+  --sage: light-dark(#45644F, #74A383);
+  --sage-soft: light-dark(rgba(69, 100, 79, 0.09), rgba(116, 163, 131, 0.14));
+  --sage-border: light-dark(rgba(69, 100, 79, 0.30), rgba(116, 163, 131, 0.34));
+  --amber: light-dark(#7F541A, #D4A159);
+  --amber-soft: light-dark(rgba(127, 84, 26, 0.10), rgba(212, 161, 89, 0.14));
+  --amber-border: light-dark(rgba(127, 84, 26, 0.32), rgba(212, 161, 89, 0.36));
   --danger: light-dark(#B23A32, #E88078);
   --danger-hover: light-dark(#9A2E27, #F0918A);
   --danger-soft: light-dark(rgba(178, 58, 50, 0.09), rgba(232, 128, 120, 0.12));
